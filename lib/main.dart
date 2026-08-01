@@ -580,17 +580,17 @@ class _SettingsPageState extends State<SettingsPage> {
             ButtonSegment(
               value: ThemeMode.system,
               icon: Icon(Icons.brightness_auto_outlined),
-              label: Text('跟随系统'),
+              label: _ThemeSegmentLabel('跟随系统'),
             ),
             ButtonSegment(
               value: ThemeMode.light,
               icon: Icon(Icons.light_mode_outlined),
-              label: Text('浅色'),
+              label: _ThemeSegmentLabel('浅色'),
             ),
             ButtonSegment(
               value: ThemeMode.dark,
               icon: Icon(Icons.dark_mode_outlined),
-              label: Text('深色'),
+              label: _ThemeSegmentLabel('深色'),
             ),
           ],
           selected: {_selectedTheme},
@@ -640,6 +640,22 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
         ),
       ],
+    ),
+  );
+}
+
+class _ThemeSegmentLabel extends StatelessWidget {
+  const _ThemeSegmentLabel(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    child: Text(
+      text,
+      maxLines: 1,
+      softWrap: false,
+      style: const TextStyle(fontSize: 12),
     ),
   );
 }
