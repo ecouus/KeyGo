@@ -78,7 +78,7 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
         seedColor: const Color(0xFF6750A4),
         brightness: Brightness.light,
       ),
-      scaffoldBackgroundColor: const Color(0xFFE9ECEF),
+      scaffoldBackgroundColor: Colors.white,
     ),
     darkTheme: ThemeData(
       useMaterial3: true,
@@ -643,11 +643,11 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 10),
           Card(
             elevation: 0,
-            color: Colors.white.withValues(alpha: .36),
+            color: Colors.white,
             surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(24),
-              side: BorderSide(color: Colors.white.withValues(alpha: .72)),
+              side: const BorderSide(color: Color(0xFFF0F0F0)),
             ),
             child: Padding(
               padding: const EdgeInsets.all(12),
@@ -686,11 +686,11 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 10),
           Card(
             elevation: 0,
-            color: Colors.white.withValues(alpha: .36),
+            color: Colors.white,
             surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(24),
-              side: BorderSide(color: Colors.white.withValues(alpha: .72)),
+              side: const BorderSide(color: Color(0xFFF0F0F0)),
             ),
             child: ListTile(
               leading: const Icon(Icons.grid_view_rounded),
@@ -706,11 +706,11 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 10),
           Card(
             elevation: 0,
-            color: Colors.white.withValues(alpha: .36),
+            color: Colors.white,
             surfaceTintColor: Colors.transparent,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(24),
-              side: BorderSide(color: Colors.white.withValues(alpha: .72)),
+              side: const BorderSide(color: Color(0xFFF0F0F0)),
             ),
             child: ListTile(
               leading: const Icon(Icons.manage_search_outlined),
@@ -789,11 +789,11 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
               return Card(
                 key: ValueKey('${platform.packageName}-$index'),
                 elevation: 0,
-                color: Colors.white.withValues(alpha: .36),
+                color: Colors.white,
                 surfaceTintColor: Colors.transparent,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(20),
-                  side: BorderSide(color: Colors.white.withValues(alpha: .72)),
+                  side: const BorderSide(color: Color(0xFFF0F0F0)),
                 ),
                 child: _PlatformTile(
                   platform: platform,
@@ -1147,23 +1147,7 @@ class _PlatformGrid extends StatelessWidget {
                     ? MainAxisAlignment.start
                     : MainAxisAlignment.center,
                 children: [
-                  if (displayMode == PlatformDisplayMode.list)
-                    RichText(
-                      text: TextSpan(
-                        style: TextStyle(color: colors.onSurface, fontSize: 19),
-                        children: [
-                          const TextSpan(
-                            text: '默认',
-                            style: TextStyle(fontWeight: FontWeight.w800),
-                          ),
-                          TextSpan(
-                            text: '    ${platforms.length}',
-                            style: TextStyle(color: colors.onSurfaceVariant),
-                          ),
-                        ],
-                      ),
-                    )
-                  else ...[
+                  if (displayMode != PlatformDisplayMode.list) ...[
                     Text(
                       '选择搜索平台',
                       style: Theme.of(context).textTheme.titleLarge?.copyWith(
@@ -1181,7 +1165,7 @@ class _PlatformGrid extends StatelessWidget {
                     ),
                   ],
                   SizedBox(
-                    height: displayMode == PlatformDisplayMode.list ? 40 : 28,
+                    height: displayMode == PlatformDisplayMode.list ? 26 : 28,
                   ),
                   MediaQuery.withNoTextScaling(
                     child: displayMode == PlatformDisplayMode.list
@@ -1322,6 +1306,7 @@ class _ActionListPanel extends StatelessWidget {
     decoration: BoxDecoration(
       color: Colors.white,
       borderRadius: BorderRadius.circular(30),
+      border: Border.all(color: const Color(0xFFF0F0F0)),
     ),
     child: Column(
       children: [
