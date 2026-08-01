@@ -6,7 +6,7 @@ void main() {
     await tester.pumpWidget(const SearchLauncherApp());
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('Seekly'), findsOneWidget);
+    expect(find.text('KeyGo'), findsOneWidget);
     expect(find.text('聚焦搜索，告别无用信息流'), findsOneWidget);
   });
 }

@@ -5,7 +5,7 @@
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter)](https://flutter.dev/)
 [![Platform](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)](https://www.android.com/)
 [![License](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/nanoxxs/KeyGo?include_prereleases)](https://github.com/nanoxxs/KeyGo/releases)
+[![Release](https://img.shields.io/github/v/release/ecouus/KeyGo?include_prereleases)](https://github.com/ecouus/KeyGo/releases)
 
 ## 功能
 
@@ -28,7 +28,7 @@
 
 ## 下载
 
-前往 [GitHub Releases](https://github.com/nanoxxs/KeyGo/releases) 下载最新 APK。
+前往 [GitHub Releases](https://github.com/ecouus/KeyGo/releases) 下载最新 APK。
 
 当前版本：`v1.17.1`
 
@@ -46,7 +46,7 @@
 ### 运行
 
 ```bash
-git clone git@github.com:nanoxxs/KeyGo.git
+git clone git@github.com:ecouus/KeyGo.git
 cd KeyGo
 flutter pub get
 flutter run
