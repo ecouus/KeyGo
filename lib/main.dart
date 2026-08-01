@@ -616,7 +616,9 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) => PopScope(
     canPop: false,
     onPopInvokedWithResult: (didPop, _) {
-      if (!didPop) Navigator.pop(context, _platforms);
+      if (!didPop) {
+        Navigator.of(context).removeRoute(ModalRoute.of(context)!, _platforms);
+      }
     },
     child: Scaffold(
       appBar: AppBar(
