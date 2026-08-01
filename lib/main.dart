@@ -3,7 +3,9 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shadcn_ui/shadcn_ui.dart' hide LucideIcons;
 
 void main() => runApp(const SearchLauncherApp());
 
@@ -111,6 +113,16 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
         brightness: Brightness.dark,
       ),
       scaffoldBackgroundColor: const Color(0xFF141414),
+    ),
+    builder: (context, child) => ShadTheme(
+      data: ShadThemeData(
+        brightness: switch (_themeMode) {
+          ThemeMode.dark => Brightness.dark,
+          ThemeMode.light => Brightness.light,
+          ThemeMode.system => MediaQuery.platformBrightnessOf(context),
+        },
+      ),
+      child: child!,
     ),
     home: SearchHomePage(
       themeMode: _themeMode,
@@ -502,7 +514,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
                     IconButton(
                       tooltip: '设置',
                       onPressed: _openSettings,
-                      icon: const Icon(Icons.settings_outlined, size: 24),
+                      icon: const Icon(LucideIcons.settings, size: 22),
                       color: colors.onSurface,
                     ),
                   ],
@@ -544,7 +556,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: TextField(
+                      child: ShadInput(
                         controller: _controller,
                         focusNode: _focusNode,
                         autofocus: true,
@@ -552,12 +564,10 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         cursorHeight: 22,
                         cursorWidth: 1.5,
                         textInputAction: TextInputAction.search,
-                        textAlignVertical: TextAlignVertical.center,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          border: InputBorder.none,
-                          contentPadding: EdgeInsets.zero,
-                        ),
+                        decoration: ShadDecoration.none,
+                        padding: EdgeInsets.zero,
+                        inputPadding: EdgeInsets.zero,
+                        alignment: Alignment.centerLeft,
                         style: TextStyle(
                           color: colors.onSurface,
                           fontSize: 19,
@@ -582,8 +592,8 @@ class _SearchHomePageState extends State<SearchHomePage> {
                             : _controller.clear,
                         icon: Icon(
                           _keyword.isEmpty
-                              ? Icons.history_rounded
-                              : Icons.close_rounded,
+                              ? LucideIcons.history
+                              : LucideIcons.x,
                           color: colors.onSurface,
                         ),
                       ),
@@ -719,7 +729,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Column(
               children: [
                 _SettingsRow(
-                  icon: Icons.grid_view_rounded,
+                  icon: LucideIcons.layoutGrid,
                   title: '平台展示方式',
                   subtitle: _selectedDisplayMode.label,
                   onTap: _selectDisplayMode,
@@ -729,7 +739,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: Divider(height: 1, color: Color(0xFFF0F0F0)),
                 ),
                 _SettingsRow(
-                  icon: Icons.manage_search_outlined,
+                  icon: LucideIcons.listFilter,
                   title: '搜索配置',
                   subtitle: '已配置 ${_platforms.length} 个平台',
                   onTap: _openSearchConfig,
@@ -887,7 +897,11 @@ class _SettingsRow extends StatelessWidget {
       subtitle,
       style: const TextStyle(fontSize: 12, color: Color(0xFF85858A)),
     ),
-    trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFB4B4B8)),
+    trailing: const Icon(
+      LucideIcons.chevronRight,
+      color: Color(0xFFB4B4B8),
+      size: 19,
+    ),
     onTap: onTap,
   );
 }
