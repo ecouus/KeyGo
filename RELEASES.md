@@ -1,19 +1,15 @@
 # KeyGo local releases
 
+## Versioning policy
+
+- The current stable baseline is `v2.0.0` (`2.0.0+59`).
+- The next release must be `v2.0.1` (`2.0.1+60`), followed by sequential patch releases.
+- The Flutter version, APK filename, release record, and Git tag must use the same version: for example, `releases/KeyGo-v2.0.1-arm64-v8a.apk` and `v2.0.1`.
+- Every release gets a new APK and Git tag. Existing release APKs and tags must not be overwritten or moved.
+
 | Version | APK | Notes |
 | --- | --- | --- |
 | v2.0.0 | `releases/KeyGo-v2.0.0-arm64-v8a.apk` | Current stable release with rounded neutral UI, cancellable AI web search, platform diagnostics, multiple search profiles, and corrected route keyboard focus. |
-| v2.1.1 | `releases/KeyGo-v2.1.1-arm64-v8a.apk` | Unifies settings controls into a neutral black-and-white theme and removes the separate source button in favor of inline clickable citations. |
-| v2.1.0 | `releases/KeyGo-v2.1.0-arm64-v8a.apk` | Adds cancellable AI requests, real Responses API web search with clickable sources, platform deep-link diagnostics, and multiple switchable search profiles. |
-| v2.0.8 | `releases/KeyGo-v2.0.8-arm64-v8a.apk` | Removes all obsolete web-mode settings and wording, and replaces the discontinued Markdown renderer with its maintained successor. |
-| v2.0.7 | `releases/KeyGo-v2.0.7-arm64-v8a.apk` | Removes the separate follow-up button; AI context now persists automatically until the answer view is closed. |
-| v2.0.6 | `releases/KeyGo-v2.0.6-arm64-v8a.apk` | Fixes follow-up focus timing so the keyboard opens reliably, and confirms the return-key submission flow. |
-| v2.0.5 | `releases/KeyGo-v2.0.5-arm64-v8a.apk` | Adds close control for AI answers, blue action buttons, reliable keyboard focus for follow-ups, and multi-turn AI context. |
-| v2.0.4 | `releases/KeyGo-v2.0.4-arm64-v8a.apk` | Moves AI entry to the first search result and renders streaming AI answers as Markdown with tappable links. |
-| v2.0.3 | `releases/KeyGo-v2.0.3-arm64-v8a.apk` | Removes the web-search mode choice, defaults to model-native web search, and lets the AI button submit the current question immediately. |
-| v2.0.2 | `releases/KeyGo-v2.0.2-arm64-v8a.apk` | Adds automatic OpenAI-compatible model discovery and quick model selection; surfaces API error details safely. |
-| v2.0.1 | `releases/KeyGo-v2.0.1-arm64-v8a.apk` | Restores the Android network permission required for AI connection tests and streaming answers. |
-| legacy-v2.0.0 | `releases/KeyGo-v2.0.0-legacy-arm64-v8a.apk` | Preserved copy of the earlier AI preview release that previously used the v2.0.0 name. |
 | v1.19.1 | `releases/KeyGo-v1.19.1-arm64-v8a.apk` | Places ChatGPT last and disabled by default; makes platform names single-line and enabled switches green. |
 | v1.19.0 | `releases/KeyGo-v1.19.0-arm64-v8a.apk` | Adds ChatGPT, per-platform enable switches, hidden package IDs, and refined configuration list alignment. |
 | v1.18.0 | `releases/KeyGo-v1.18.0-arm64-v8a.apk` | Adds an “Other” section in Settings with links to the KeyGo GitHub project and author email. |
