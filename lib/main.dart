@@ -153,8 +153,9 @@ class AiClient {
 
   static List<Map<String, String>> _messages(
     AiSettings settings,
-    String question,
-  ) {
+    String question, {
+    List<Map<String, String>> history = const [],
+  }) {
     final now = DateTime.now().toIso8601String().split('T').first;
     final modeNote = switch (settings.webMode) {
       AiWebMode.nativeWeb => '联网状态：请求服务端的模型原生联网能力；若服务端未实际联网，必须如实说明。',
@@ -166,6 +167,7 @@ class AiClient {
         'role': 'system',
         'content': '${settings.systemPrompt}\n\n当前日期：$now\n$modeNote',
       },
+      ...history,
       {'role': 'user', 'content': question},
     ];
   }
@@ -194,6 +196,7 @@ class AiClient {
     AiSettings settings,
     String key,
     String question,
+    List<Map<String, String>> history,
   ) async* {
     final client = http.Client();
     try {
@@ -206,7 +209,7 @@ class AiClient {
             })
             ..body = jsonEncode({
               'model': settings.model,
-              'messages': _messages(settings, question),
+              'messages': _messages(settings, question, history: history),
               'stream': true,
             });
       final response = await client
@@ -536,6 +539,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
   String _aiAnswer = '';
   String? _aiError;
   bool _aiLoading = false;
+  final List<Map<String, String>> _aiConversation = [];
 
   List<SearchPlatform> get _platforms =>
       _configuredPlatforms.where((platform) => platform.isEnabled).toList();
@@ -586,33 +590,80 @@ class _SearchHomePageState extends State<SearchHomePage> {
       _aiAnswer = '';
       _aiError = null;
     });
+    var completed = false;
     try {
       await for (final token in AiClient.streamAnswer(
         _aiSettings,
         _aiKey,
         question,
+        List<Map<String, String>>.from(_aiConversation),
       )) {
         if (!mounted) return;
         setState(() => _aiAnswer += token);
       }
+      completed = true;
     } catch (error) {
       if (mounted) setState(() => _aiError = 'AI 请求失败：$error');
     } finally {
-      if (mounted) setState(() => _aiLoading = false);
+      if (mounted) {
+        setState(() {
+          _aiLoading = false;
+          if (completed && _aiAnswer.isNotEmpty) {
+            _aiConversation.addAll([
+              {'role': 'user', 'content': question},
+              {'role': 'assistant', 'content': _aiAnswer},
+            ]);
+          }
+        });
+      }
     }
   }
 
   Future<void> _openAiSource() async {
-    final match = RegExp(r'https?://[^\s)\]，]+').firstMatch(_aiAnswer);
-    if (match == null) return;
-    await _openAiUrl(match.group(0)!);
+    final markdownLink = RegExp(
+      r'\[[^\]]+\]\((https?://[^\s)]+)',
+    ).firstMatch(_aiAnswer);
+    final plainLink = RegExp(r'https?://[^\s)\]，]+').firstMatch(_aiAnswer);
+    final url = markdownLink?.group(1) ?? plainLink?.group(0);
+    if (url == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('这条回答没有提供可打开的来源链接')));
+      return;
+    }
+    await _openAiUrl(url);
   }
 
   Future<void> _openAiUrl(String url) async {
     try {
-      await _channel.invokeMethod<bool>('openUri', {'uri': url});
-    } catch (_) {}
+      final opened = await _channel.invokeMethod<bool>('openUri', {'uri': url});
+      if (mounted && opened != true) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('无法打开此链接')));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('打开链接失败')));
+      }
+    }
   }
+
+  Future<void> _continueAiQuestion() async {
+    _controller.clear();
+    _focusNode.requestFocus();
+    await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    await _channel.invokeMethod<void>('showKeyboard');
+  }
+
+  void _closeAiAnswer() => setState(() {
+    _aiMode = false;
+    _aiAnswer = '';
+    _aiError = null;
+    _aiConversation.clear();
+  });
 
   void _startAiSearch() {
     if (_controller.text.trim().isEmpty) return;
@@ -620,6 +671,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
       _aiMode = true;
       _aiError = null;
       _aiAnswer = '';
+      _aiConversation.clear();
     });
     _runAiSearch();
   }
@@ -911,11 +963,12 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         error: _aiError,
                         isLoading: _aiLoading,
                         webMode: _aiSettings.webMode,
-                        onContinue: () => _focusNode.requestFocus(),
+                        onContinue: _continueAiQuestion,
                         onCopy: () =>
                             Clipboard.setData(ClipboardData(text: _aiAnswer)),
                         onOpenSource: _openAiSource,
                         onOpenLink: _openAiUrl,
+                        onClose: _closeAiAnswer,
                       )
                     : _keyword.isEmpty
                     ? const _EmptyState()
@@ -2643,6 +2696,7 @@ class _AiAnswerPanel extends StatelessWidget {
     required this.onCopy,
     required this.onOpenSource,
     required this.onOpenLink,
+    required this.onClose,
   });
   final String answer;
   final String? error;
@@ -2652,6 +2706,7 @@ class _AiAnswerPanel extends StatelessWidget {
   final VoidCallback onCopy;
   final VoidCallback onOpenSource;
   final ValueChanged<String> onOpenLink;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -2693,6 +2748,12 @@ class _AiAnswerPanel extends StatelessWidget {
                       height: 14,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     ),
+                  const SizedBox(width: 4),
+                  IconButton(
+                    tooltip: '关闭 AI 回答',
+                    onPressed: onClose,
+                    icon: const Icon(LucideIcons.x, size: 18),
+                  ),
                 ],
               ),
               const SizedBox(height: 6),
@@ -2739,20 +2800,32 @@ class _AiAnswerPanel extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    OutlinedButton.icon(
+                    FilledButton.icon(
                       onPressed: onContinue,
                       icon: const Icon(LucideIcons.messageCircle, size: 16),
                       label: const Text('继续追问'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF2563EB),
+                        foregroundColor: Colors.white,
+                      ),
                     ),
-                    OutlinedButton.icon(
+                    FilledButton.icon(
                       onPressed: onCopy,
                       icon: const Icon(LucideIcons.copy, size: 16),
                       label: const Text('复制回答'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF2563EB),
+                        foregroundColor: Colors.white,
+                      ),
                     ),
-                    OutlinedButton.icon(
+                    FilledButton.icon(
                       onPressed: onOpenSource,
                       icon: const Icon(LucideIcons.externalLink, size: 16),
                       label: const Text('浏览来源'),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF2563EB),
+                        foregroundColor: Colors.white,
+                      ),
                     ),
                   ],
                 ),
