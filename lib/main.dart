@@ -653,9 +653,19 @@ class _SearchHomePageState extends State<SearchHomePage> {
 
   Future<void> _continueAiQuestion() async {
     _controller.clear();
+    FocusScope.of(context).requestFocus(_focusNode);
+    await Future<void>.delayed(const Duration(milliseconds: 160));
+    if (!mounted) return;
     _focusNode.requestFocus();
     await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    if (!mounted) return;
     await _channel.invokeMethod<void>('showKeyboard');
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('请输入追问内容，按键盘回车发送')));
+    }
   }
 
   void _closeAiAnswer() => setState(() {
