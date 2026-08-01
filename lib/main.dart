@@ -158,6 +158,7 @@ class SearchPlatform {
     required this.packageName,
     required this.deepLinkTemplate,
     this.isBuiltIn = true,
+    this.isEnabled = true,
   });
 
   final String name;
@@ -166,6 +167,17 @@ class SearchPlatform {
   final String packageName;
   final String deepLinkTemplate;
   final bool isBuiltIn;
+  final bool isEnabled;
+
+  SearchPlatform copyWith({bool? isEnabled}) => SearchPlatform(
+    name: name,
+    shortName: shortName,
+    color: color,
+    packageName: packageName,
+    deepLinkTemplate: deepLinkTemplate,
+    isBuiltIn: isBuiltIn,
+    isEnabled: isEnabled ?? this.isEnabled,
+  );
 
   String buildDeepLink(String keyword) => deepLinkTemplate.replaceAll(
     '{keyword}',
@@ -178,6 +190,7 @@ class SearchPlatform {
     'color': color.toARGB32(),
     'packageName': packageName,
     'deepLinkTemplate': deepLinkTemplate,
+    'isEnabled': isEnabled,
   };
 
   factory SearchPlatform.fromJson(Map<String, dynamic> json) => SearchPlatform(
@@ -187,10 +200,18 @@ class SearchPlatform {
     packageName: json['packageName'] as String,
     deepLinkTemplate: json['deepLinkTemplate'] as String,
     isBuiltIn: false,
+    isEnabled: json['isEnabled'] as bool? ?? true,
   );
 }
 
 const _defaultPlatforms = <SearchPlatform>[
+  SearchPlatform(
+    name: 'ChatGPT',
+    shortName: 'G',
+    color: Color(0xFF111111),
+    packageName: 'com.openai.chatgpt',
+    deepLinkTemplate: 'chatgpt://new-chat?prompt={keyword}',
+  ),
   SearchPlatform(
     name: '小红书',
     shortName: '红',
@@ -276,7 +297,8 @@ class _SearchHomePageState extends State<SearchHomePage> {
   List<SearchPlatform> _configuredPlatforms = [..._defaultPlatforms];
   bool _opening = false;
 
-  List<SearchPlatform> get _platforms => _configuredPlatforms;
+  List<SearchPlatform> get _platforms =>
+      _configuredPlatforms.where((platform) => platform.isEnabled).toList();
 
   @override
   void initState() {
@@ -319,7 +341,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
                       SearchPlatform.fromJson(item as Map<String, dynamic>),
                 )
                 .toList();
-      final platforms = raw != null
+      final loadedPlatforms = raw != null
           ? configured
           : legacyRaw == null
           ? [..._defaultPlatforms]
@@ -329,6 +351,12 @@ class _SearchHomePageState extends State<SearchHomePage> {
                 (item) => SearchPlatform.fromJson(item as Map<String, dynamic>),
               ),
             ];
+      final platforms =
+          loadedPlatforms.any(
+            (platform) => platform.packageName == 'com.openai.chatgpt',
+          )
+          ? loadedPlatforms
+          : [_defaultPlatforms.first, ...loadedPlatforms];
       if (mounted) {
         setState(() {
           _history = prefs.getStringList('search_history') ?? [];
@@ -902,7 +930,7 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
             ),
             child: Row(
               children: [
-                const SizedBox(width: 16),
+                const SizedBox(width: 20),
                 Container(
                   width: 40,
                   height: 40,
@@ -948,6 +976,9 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
           child: _PlatformTile(
             platform: platform,
             reorderIndex: index,
+            onEnabledChanged: (isEnabled) => setState(
+              () => _platforms[index] = platform.copyWith(isEnabled: isEnabled),
+            ),
             editAction: () => _addOrEdit(platform: platform, index: index),
             deleteAction: () => setState(() => _platforms.removeAt(index)),
           ),
@@ -1269,6 +1300,7 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
         packageName: package,
         deepLinkTemplate: link,
         isBuiltIn: false,
+        isEnabled: widget.platform?.isEnabled ?? true,
       ),
     );
   }
@@ -1617,23 +1649,20 @@ class _PlatformTile extends StatelessWidget {
     this.deleteAction,
     this.editAction,
     this.reorderIndex,
+    this.onEnabledChanged,
   });
   final SearchPlatform platform;
   final VoidCallback? deleteAction;
   final VoidCallback? editAction;
   final int? reorderIndex;
+  final ValueChanged<bool>? onEnabledChanged;
   @override
   Widget build(BuildContext context) => ListTile(
-    contentPadding: EdgeInsets.zero,
+    contentPadding: const EdgeInsets.only(left: 18, right: 8),
     leading: _AppIcon(platform: platform, size: 42),
     title: Text(
       platform.name,
       style: const TextStyle(fontWeight: FontWeight.w700),
-    ),
-    subtitle: Text(
-      platform.packageName,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
     ),
     onTap: editAction,
     trailing: deleteAction == null
@@ -1641,6 +1670,14 @@ class _PlatformTile extends StatelessWidget {
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (onEnabledChanged != null)
+                Transform.scale(
+                  scale: .82,
+                  child: Switch(
+                    value: platform.isEnabled,
+                    onChanged: onEnabledChanged,
+                  ),
+                ),
               if (reorderIndex != null)
                 ReorderableDragStartListener(
                   index: reorderIndex!,
@@ -1653,15 +1690,17 @@ class _PlatformTile extends StatelessWidget {
                     ),
                   ),
                 ),
-              IconButton(
-                onPressed: editAction,
-                tooltip: '编辑',
-                icon: const Icon(Icons.edit_outlined),
-              ),
-              IconButton(
-                onPressed: deleteAction,
-                tooltip: '删除',
-                icon: const Icon(Icons.delete_outline),
+              PopupMenuButton<String>(
+                tooltip: '更多操作',
+                onSelected: (value) {
+                  if (value == 'edit') editAction?.call();
+                  if (value == 'delete') deleteAction?.call();
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'edit', child: Text('编辑平台')),
+                  PopupMenuItem(value: 'delete', child: Text('删除平台')),
+                ],
+                icon: const Icon(Icons.more_horiz_rounded),
               ),
             ],
           ),

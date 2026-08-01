@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v1.19.0 | `releases/KeyGo-v1.19.0-arm64-v8a.apk` | Adds ChatGPT, per-platform enable switches, hidden package IDs, and refined configuration list alignment. |
 | v1.18.0 | `releases/KeyGo-v1.18.0-arm64-v8a.apk` | Adds an “Other” section in Settings with links to the KeyGo GitHub project and author email. |
 | v1.17.1 | `releases/KeyGo-v1.17.1-移除卡片模式版.apk` | Removes the card-grid display option; only compact grid and action list remain. |
 | v1.17.0 | `releases/KeyGo-v1.17.0-平台卡片排序版.apk` | Moves “Add platform” into a matching final list card and adds visible drag handles for ordering platforms. |

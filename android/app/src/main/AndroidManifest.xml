@@ -51,6 +51,7 @@
         <package android:name="com.taobao.taobao"/>
         <package android:name="com.jingdong.app.mall"/>
         <package android:name="com.xunmeng.pinduoduo"/>
+        <package android:name="com.openai.chatgpt"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
