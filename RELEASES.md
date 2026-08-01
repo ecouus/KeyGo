@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v1.7.2 | `releases/KeyGo-v1.7.2-设置栏优化版.apk` | Removes the redundant Settings completion button and tightens the back-title spacing. |
 | v1.7.1 | `releases/KeyGo-v1.7.1-更名版.apk` | Renames the app from Seekly to KeyGo. |
 | v1.7.0 | `releases/Seekly-v1.7.0-展示方式与设置重构版.apk` | Fixes oversized platform cards and adds card-grid, compact-grid, and list display modes with a redesigned settings UI. |
 | v1.6.0 | `releases/Seekly-v1.6.0-搜索配置管理版.apk` | Adds a unified Search Configuration page: all platforms can now be added, edited, deleted, and reordered. |

@@ -613,91 +613,92 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      backgroundColor: Colors.transparent,
-      surfaceTintColor: Colors.transparent,
-      title: const Text('设置', style: TextStyle(fontWeight: FontWeight.w800)),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, _platforms),
-          child: const Text('完成'),
-        ),
-      ],
-    ),
-    body: ListView(
-      padding: const EdgeInsets.fromLTRB(24, 10, 24, 32),
-      children: [
-        const Text(
-          '外观',
-          style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
-        ),
-        const SizedBox(height: 10),
-        Card(
-          elevation: 0,
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: SegmentedButton<ThemeMode>(
-              segments: const [
-                ButtonSegment(
-                  value: ThemeMode.system,
-                  icon: Icon(Icons.brightness_auto_outlined),
-                  label: _ThemeSegmentLabel('跟随系统'),
-                ),
-                ButtonSegment(
-                  value: ThemeMode.light,
-                  icon: Icon(Icons.light_mode_outlined),
-                  label: _ThemeSegmentLabel('浅色'),
-                ),
-                ButtonSegment(
-                  value: ThemeMode.dark,
-                  icon: Icon(Icons.dark_mode_outlined),
-                  label: _ThemeSegmentLabel('深色'),
-                ),
-              ],
-              selected: {_selectedTheme},
-              onSelectionChanged: (value) {
-                final mode = value.first;
-                setState(() => _selectedTheme = mode);
-                widget.onThemeChanged(mode);
-              },
+  Widget build(BuildContext context) => PopScope(
+    canPop: false,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop) Navigator.pop(context, _platforms);
+    },
+    child: Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        surfaceTintColor: Colors.transparent,
+        titleSpacing: 0,
+        title: const Text('设置', style: TextStyle(fontWeight: FontWeight.w800)),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(24, 10, 24, 32),
+        children: [
+          const Text(
+            '外观',
+            style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
+          ),
+          const SizedBox(height: 10),
+          Card(
+            elevation: 0,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: SegmentedButton<ThemeMode>(
+                segments: const [
+                  ButtonSegment(
+                    value: ThemeMode.system,
+                    icon: Icon(Icons.brightness_auto_outlined),
+                    label: _ThemeSegmentLabel('跟随系统'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.light,
+                    icon: Icon(Icons.light_mode_outlined),
+                    label: _ThemeSegmentLabel('浅色'),
+                  ),
+                  ButtonSegment(
+                    value: ThemeMode.dark,
+                    icon: Icon(Icons.dark_mode_outlined),
+                    label: _ThemeSegmentLabel('深色'),
+                  ),
+                ],
+                selected: {_selectedTheme},
+                onSelectionChanged: (value) {
+                  final mode = value.first;
+                  setState(() => _selectedTheme = mode);
+                  widget.onThemeChanged(mode);
+                },
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 28),
-        const Text(
-          '搜索',
-          style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
-        ),
-        const SizedBox(height: 10),
-        Card(
-          elevation: 0,
-          child: ListTile(
-            leading: const Icon(Icons.grid_view_rounded),
-            title: const Text(
-              '平台展示方式',
-              style: TextStyle(fontWeight: FontWeight.w700),
-            ),
-            subtitle: Text(_selectedDisplayMode.label),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _selectDisplayMode,
+          const SizedBox(height: 28),
+          const Text(
+            '搜索',
+            style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
           ),
-        ),
-        const SizedBox(height: 10),
-        Card(
-          elevation: 0,
-          child: ListTile(
-            leading: const Icon(Icons.manage_search_outlined),
-            title: const Text(
-              '搜索配置',
-              style: TextStyle(fontWeight: FontWeight.w700),
+          const SizedBox(height: 10),
+          Card(
+            elevation: 0,
+            child: ListTile(
+              leading: const Icon(Icons.grid_view_rounded),
+              title: const Text(
+                '平台展示方式',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text(_selectedDisplayMode.label),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _selectDisplayMode,
             ),
-            subtitle: Text('已配置 ${_platforms.length} 个平台'),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _openSearchConfig,
           ),
-        ),
-      ],
+          const SizedBox(height: 10),
+          Card(
+            elevation: 0,
+            child: ListTile(
+              leading: const Icon(Icons.manage_search_outlined),
+              title: const Text(
+                '搜索配置',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: Text('已配置 ${_platforms.length} 个平台'),
+              trailing: const Icon(Icons.chevron_right_rounded),
+              onTap: _openSearchConfig,
+            ),
+          ),
+        ],
+      ),
     ),
   );
 }
