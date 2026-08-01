@@ -372,15 +372,46 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
           ),
       scaffoldBackgroundColor: Colors.white,
       canvasColor: Colors.white,
-      dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
+      dialogTheme: DialogThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        elevation: 10,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        textStyle: const TextStyle(
+          color: Color(0xFF1D1D1F),
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: Colors.black,
           foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: Colors.black),
+        style: TextButton.styleFrom(
+          foregroundColor: Colors.black,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.black,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
       ),
       progressIndicatorTheme: const ProgressIndicatorThemeData(
         color: Colors.black,
@@ -424,15 +455,46 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
           ),
       scaffoldBackgroundColor: const Color(0xFF141414),
       canvasColor: const Color(0xFF141414),
-      dialogTheme: const DialogThemeData(backgroundColor: Color(0xFF1B1B1E)),
+      dialogTheme: DialogThemeData(
+        backgroundColor: const Color(0xFF1B1B1E),
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: const Color(0xFF202023),
+        surfaceTintColor: Colors.transparent,
+        elevation: 10,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        textStyle: const TextStyle(
+          color: Color(0xFFF5F5F6),
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
           backgroundColor: Colors.white,
           foregroundColor: Colors.black,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
-        style: TextButton.styleFrom(foregroundColor: Colors.white),
+        style: TextButton.styleFrom(
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
+        ),
+      ),
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(14),
+          ),
+        ),
       ),
       progressIndicatorTheme: const ProgressIndicatorThemeData(
         color: Colors.white,
@@ -1763,6 +1825,21 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
                 ChoiceChip(
                   label: Text(profile.name),
                   selected: profile.id == _activeProfileId,
+                  selectedColor: Theme.of(context).colorScheme.onSurface,
+                  backgroundColor: Theme.of(context).colorScheme.surface,
+                  checkmarkColor: Theme.of(context).colorScheme.surface,
+                  side: BorderSide(
+                    color: profile.id == _activeProfileId
+                        ? Theme.of(context).colorScheme.onSurface
+                        : Theme.of(context).colorScheme.outlineVariant,
+                  ),
+                  shape: const StadiumBorder(),
+                  labelStyle: TextStyle(
+                    color: profile.id == _activeProfileId
+                        ? Theme.of(context).colorScheme.surface
+                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w700,
+                  ),
                   onSelected: (_) =>
                       setState(() => _activeProfileId = profile.id),
                 ),
@@ -1771,6 +1848,11 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
               ActionChip(
                 avatar: const Icon(LucideIcons.plus, size: 16),
                 label: const Text('新增'),
+                backgroundColor: Theme.of(context).colorScheme.surface,
+                side: BorderSide(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                ),
+                shape: const StadiumBorder(),
                 onPressed: _addProfile,
               ),
             ],
