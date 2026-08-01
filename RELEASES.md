@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v1.12.0 | `releases/KeyGo-v1.12.0-图标切换版.apk` | Makes the white icon default and adds in-app switching between white and black launcher icons. |
 | v1.11.0 | `releases/KeyGo-v1.11.0-新包名版.apk` | Changes the Android package name to `com.pangtou.keygo`; this installs as a new app alongside the old package. |
 | v1.10.3 | `releases/KeyGo-v1.10.3-纯白设置与位置修复版.apk` | Makes Settings and Search Configuration explicitly white and moves the action panel down to avoid clipping the first row. |
 | v1.10.2 | `releases/KeyGo-v1.10.2-中性纯白修复版.apk` | Locks light mode to neutral white and gray values, removing inherited cool color tint. |
