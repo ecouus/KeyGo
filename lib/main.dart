@@ -356,6 +356,14 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
             seedColor: Colors.black,
             brightness: Brightness.light,
           ).copyWith(
+            primary: Colors.black,
+            onPrimary: Colors.white,
+            primaryContainer: const Color(0xFFEDEDED),
+            onPrimaryContainer: const Color(0xFF111111),
+            secondary: const Color(0xFF555555),
+            onSecondary: Colors.white,
+            secondaryContainer: const Color(0xFFF2F2F2),
+            onSecondaryContainer: const Color(0xFF1D1D1F),
             surface: Colors.white,
             surfaceContainerHighest: const Color(0xFFF2F2F2),
             outlineVariant: const Color(0xFFE9E9E9),
@@ -365,6 +373,18 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
       scaffoldBackgroundColor: Colors.white,
       canvasColor: Colors.white,
       dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: Colors.black),
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: Colors.black,
+      ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
@@ -385,9 +405,17 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
       useMaterial3: true,
       colorScheme:
           ColorScheme.fromSeed(
-            seedColor: const Color(0xFFB8A6FF),
+            seedColor: Colors.black,
             brightness: Brightness.dark,
           ).copyWith(
+            primary: Colors.white,
+            onPrimary: Colors.black,
+            primaryContainer: const Color(0xFF343438),
+            onPrimaryContainer: Colors.white,
+            secondary: const Color(0xFFB7B7BE),
+            onSecondary: Colors.black,
+            secondaryContainer: const Color(0xFF29292D),
+            onSecondaryContainer: const Color(0xFFF5F5F6),
             surface: const Color(0xFF161618),
             surfaceContainerHighest: const Color(0xFF29292D),
             outlineVariant: const Color(0xFF3A3A40),
@@ -397,6 +425,18 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
       scaffoldBackgroundColor: const Color(0xFF141414),
       canvasColor: const Color(0xFF141414),
       dialogTheme: const DialogThemeData(backgroundColor: Color(0xFF1B1B1E)),
+      filledButtonTheme: FilledButtonThemeData(
+        style: FilledButton.styleFrom(
+          backgroundColor: Colors.white,
+          foregroundColor: Colors.black,
+        ),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: Colors.white),
+      ),
+      progressIndicatorTheme: const ProgressIndicatorThemeData(
+        color: Colors.white,
+      ),
       bottomSheetTheme: const BottomSheetThemeData(
         backgroundColor: Color(0xFF1B1B1E),
         surfaceTintColor: Colors.transparent,
@@ -754,21 +794,6 @@ class _SearchHomePageState extends State<SearchHomePage> {
     _aiRequest?.cancel();
     _aiRequest = null;
     if (mounted) setState(() => _aiLoading = false);
-  }
-
-  Future<void> _openAiSource() async {
-    final markdownLink = RegExp(
-      r'\[[^\]]+\]\((https?://[^\s)]+)',
-    ).firstMatch(_aiAnswer);
-    final plainLink = RegExp(r'https?://[^\s)\]，]+').firstMatch(_aiAnswer);
-    final url = markdownLink?.group(1) ?? plainLink?.group(0);
-    if (url == null) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('这条回答没有提供可打开的来源链接')));
-      return;
-    }
-    await _openAiUrl(url);
   }
 
   Future<void> _openAiUrl(String url) async {
@@ -1185,7 +1210,6 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         isLoading: _aiLoading,
                         onCopy: () =>
                             Clipboard.setData(ClipboardData(text: _aiAnswer)),
-                        onOpenSource: _openAiSource,
                         onOpenLink: _openAiUrl,
                         onClose: _closeAiAnswer,
                         onStop: _stopAiRequest,
@@ -1623,6 +1647,10 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFD14343),
+              foregroundColor: Colors.white,
+            ),
             child: const Text('删除'),
           ),
         ],
@@ -1714,7 +1742,10 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
           },
           itemBuilder: (_) => const [
             PopupMenuItem(value: 'rename', child: Text('重命名当前配置')),
-            PopupMenuItem(value: 'delete', child: Text('删除当前配置')),
+            PopupMenuItem(
+              value: 'delete',
+              child: Text('删除当前配置', style: TextStyle(color: Color(0xFFD14343))),
+            ),
           ],
         ),
         TextButton(onPressed: _finish, child: const Text('完成')),
@@ -2645,7 +2676,13 @@ class _PlatformTile extends StatelessWidget {
                 itemBuilder: (_) => const [
                   PopupMenuItem(value: 'diagnose', child: Text('诊断跳转')),
                   PopupMenuItem(value: 'edit', child: Text('编辑平台')),
-                  PopupMenuItem(value: 'delete', child: Text('删除平台')),
+                  PopupMenuItem(
+                    value: 'delete',
+                    child: Text(
+                      '删除平台',
+                      style: TextStyle(color: Color(0xFFD14343)),
+                    ),
+                  ),
                 ],
                 icon: const Icon(Icons.more_horiz_rounded),
                 padding: EdgeInsets.zero,
@@ -3120,7 +3157,6 @@ class _AiAnswerPanel extends StatelessWidget {
     required this.error,
     required this.isLoading,
     required this.onCopy,
-    required this.onOpenSource,
     required this.onOpenLink,
     required this.onClose,
     required this.onStop,
@@ -3129,7 +3165,6 @@ class _AiAnswerPanel extends StatelessWidget {
   final String? error;
   final bool isLoading;
   final VoidCallback onCopy;
-  final VoidCallback onOpenSource;
   final ValueChanged<String> onOpenLink;
   final VoidCallback onClose;
   final VoidCallback onStop;
@@ -3202,6 +3237,10 @@ class _AiAnswerPanel extends StatelessWidget {
                               Theme.of(context),
                             ).copyWith(
                               p: const TextStyle(fontSize: 15, height: 1.6),
+                              a: const TextStyle(
+                                color: Color(0xFF2563EB),
+                                decoration: TextDecoration.underline,
+                              ),
                               h1: const TextStyle(
                                 fontSize: 23,
                                 fontWeight: FontWeight.w800,
@@ -3226,15 +3265,6 @@ class _AiAnswerPanel extends StatelessWidget {
                       onPressed: onCopy,
                       icon: const Icon(LucideIcons.copy, size: 16),
                       label: const Text('复制回答'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF2563EB),
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: onOpenSource,
-                      icon: const Icon(LucideIcons.externalLink, size: 16),
-                      label: const Text('浏览来源'),
                       style: FilledButton.styleFrom(
                         backgroundColor: const Color(0xFF2563EB),
                         foregroundColor: Colors.white,

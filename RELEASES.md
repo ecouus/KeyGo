@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v2.1.1 | `releases/KeyGo-v2.1.1-arm64-v8a.apk` | Unifies settings controls into a neutral black-and-white theme and removes the separate source button in favor of inline clickable citations. |
 | v2.1.0 | `releases/KeyGo-v2.1.0-arm64-v8a.apk` | Adds cancellable AI requests, real Responses API web search with clickable sources, platform deep-link diagnostics, and multiple switchable search profiles. |
 | v2.0.8 | `releases/KeyGo-v2.0.8-arm64-v8a.apk` | Removes all obsolete web-mode settings and wording, and replaces the discontinued Markdown renderer with its maintained successor. |
 | v2.0.7 | `releases/KeyGo-v2.0.7-arm64-v8a.apk` | Removes the separate follow-up button; AI context now persists automatically until the answer view is closed. |
