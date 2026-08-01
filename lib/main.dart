@@ -461,45 +461,50 @@ class _SearchHomePageState extends State<SearchHomePage> {
           padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
           child: Column(
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'KeyGo',
-                    style: TextStyle(
-                      color: colors.onSurface,
-                      fontSize: 29,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -1.1,
+              if (_keyword.isEmpty)
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'KeyGo',
+                      style: TextStyle(
+                        color: colors.onSurface,
+                        fontSize: 29,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -1.1,
+                      ),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: '设置',
-                    onPressed: _openSettings,
-                    icon: const Icon(Icons.settings_outlined, size: 29),
-                    color: colors.onSurface,
-                  ),
-                ],
-              ),
+                    IconButton(
+                      tooltip: '设置',
+                      onPressed: _openSettings,
+                      icon: const Icon(Icons.settings_outlined, size: 29),
+                      color: colors.onSurface,
+                    ),
+                  ],
+                )
+              else
+                const SizedBox(height: 4),
               Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 260),
-                  child: _keyword.isEmpty
-                      ? const _EmptyState()
-                      : _PlatformGrid(
-                          keyword: _keyword,
-                          platforms: _platforms,
-                          displayMode: widget.displayMode,
-                          onSelected: _open,
-                        ),
-                ),
+                child: _keyword.isEmpty
+                    ? const _EmptyState()
+                    : _PlatformGrid(
+                        keyword: _keyword,
+                        platforms: _platforms,
+                        displayMode: widget.displayMode,
+                        onSelected: _open,
+                      ),
               ),
               Container(
-                height: _height,
-                padding: const EdgeInsets.only(left: _radius, right: 6),
+                height: _keyword.isEmpty ? _height : 62,
+                padding: EdgeInsets.only(
+                  left: _keyword.isEmpty ? _radius : 31,
+                  right: 7,
+                ),
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.36),
-                  borderRadius: BorderRadius.circular(_radius),
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(
+                    _keyword.isEmpty ? _radius : 31,
+                  ),
                   border: Border.all(
                     color: Colors.white.withValues(alpha: 0.78),
                   ),
@@ -537,8 +542,8 @@ class _SearchHomePageState extends State<SearchHomePage> {
                     ),
                     const SizedBox(width: 8),
                     Container(
-                      width: 38,
-                      height: 38,
+                      width: _keyword.isEmpty ? 38 : 48,
+                      height: _keyword.isEmpty ? 38 : 48,
                       decoration: BoxDecoration(
                         color: colors.surfaceContainerHighest.withValues(
                           alpha: 0.60,
@@ -1116,71 +1121,109 @@ class _PlatformGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        key: const ValueKey('platforms-scroll'),
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(minHeight: constraints.maxHeight - 40),
-          child: Column(
-            key: const ValueKey('platforms'),
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                displayMode == PlatformDisplayMode.list
-                    ? '默认   ${platforms.length}'
-                    : '选择搜索平台',
-                style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                  color: colors.onSurface,
-                  fontWeight: FontWeight.w800,
-                ),
+    return SizedBox.expand(
+      child: LayoutBuilder(
+        builder: (context, constraints) => SingleChildScrollView(
+          key: const ValueKey('platforms-scroll'),
+          physics: const BouncingScrollPhysics(),
+          padding: EdgeInsets.fromLTRB(
+            0,
+            displayMode == PlatformDisplayMode.list ? 68 : 20,
+            0,
+            20,
+          ),
+          child: Transform.translate(
+            offset: Offset(
+              0,
+              displayMode == PlatformDisplayMode.list ? -100 : 0,
+            ),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minHeight: constraints.maxHeight - 40,
               ),
-              const SizedBox(height: 6),
-              Text(
-                '搜索 “$keyword”',
-                style: TextStyle(color: colors.onSurfaceVariant, fontSize: 15),
-              ),
-              const SizedBox(height: 28),
-              MediaQuery.withNoTextScaling(
-                child: displayMode == PlatformDisplayMode.list
-                    ? ListView.separated(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: platforms.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (_, index) => _PlatformListChoice(
-                          platform: platforms[index],
-                          keyword: keyword,
-                          onTap: () => onSelected(platforms[index]),
-                        ),
-                      )
-                    : GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount:
-                              displayMode == PlatformDisplayMode.cards ? 4 : 5,
-                          mainAxisSpacing:
-                              displayMode == PlatformDisplayMode.cards
-                              ? 12
-                              : 10,
-                          crossAxisSpacing:
-                              displayMode == PlatformDisplayMode.cards ? 10 : 8,
-                          childAspectRatio:
-                              displayMode == PlatformDisplayMode.cards
-                              ? .84
-                              : .78,
-                        ),
-                        itemCount: platforms.length,
-                        itemBuilder: (_, index) => _PlatformGridChoice(
-                          platform: platforms[index],
-                          compact: displayMode == PlatformDisplayMode.compact,
-                          onTap: () => onSelected(platforms[index]),
-                        ),
+              child: Column(
+                key: const ValueKey('platforms'),
+                mainAxisAlignment: displayMode == PlatformDisplayMode.list
+                    ? MainAxisAlignment.start
+                    : MainAxisAlignment.center,
+                children: [
+                  if (displayMode == PlatformDisplayMode.list)
+                    RichText(
+                      text: TextSpan(
+                        style: TextStyle(color: colors.onSurface, fontSize: 19),
+                        children: [
+                          const TextSpan(
+                            text: '默认',
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
+                          TextSpan(
+                            text: '    ${platforms.length}',
+                            style: TextStyle(color: colors.onSurfaceVariant),
+                          ),
+                        ],
                       ),
+                    )
+                  else ...[
+                    Text(
+                      '选择搜索平台',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: colors.onSurface,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      '搜索 “$keyword”',
+                      style: TextStyle(
+                        color: colors.onSurfaceVariant,
+                        fontSize: 15,
+                      ),
+                    ),
+                  ],
+                  SizedBox(
+                    height: displayMode == PlatformDisplayMode.list ? 40 : 28,
+                  ),
+                  MediaQuery.withNoTextScaling(
+                    child: displayMode == PlatformDisplayMode.list
+                        ? _ActionListPanel(
+                            platforms: platforms,
+                            keyword: keyword,
+                            onSelected: onSelected,
+                          )
+                        : GridView.builder(
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount:
+                                      displayMode == PlatformDisplayMode.cards
+                                      ? 4
+                                      : 5,
+                                  mainAxisSpacing:
+                                      displayMode == PlatformDisplayMode.cards
+                                      ? 12
+                                      : 10,
+                                  crossAxisSpacing:
+                                      displayMode == PlatformDisplayMode.cards
+                                      ? 10
+                                      : 8,
+                                  childAspectRatio:
+                                      displayMode == PlatformDisplayMode.cards
+                                      ? .84
+                                      : .78,
+                                ),
+                            itemCount: platforms.length,
+                            itemBuilder: (_, index) => _PlatformGridChoice(
+                              platform: platforms[index],
+                              compact:
+                                  displayMode == PlatformDisplayMode.compact,
+                              onTap: () => onSelected(platforms[index]),
+                            ),
+                          ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1263,48 +1306,77 @@ class _GlassPanel extends StatelessWidget {
   }
 }
 
-class _PlatformListChoice extends StatelessWidget {
-  const _PlatformListChoice({
-    required this.platform,
+class _ActionListPanel extends StatelessWidget {
+  const _ActionListPanel({
+    required this.platforms,
     required this.keyword,
-    required this.onTap,
+    required this.onSelected,
   });
-  final SearchPlatform platform;
+  final List<SearchPlatform> platforms;
   final String keyword;
-  final VoidCallback onTap;
+  final ValueChanged<SearchPlatform> onSelected;
+
   @override
-  Widget build(BuildContext context) => _GlassPanel(
-    radius: 16,
-    child: ListTile(
-      dense: true,
-      minVerticalPadding: 7,
-      visualDensity: const VisualDensity(vertical: -2),
-      leading: _AppIcon(platform: platform, size: 40),
-      title: RichText(
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        text: TextSpan(
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurface,
-            fontSize: 16,
+  Widget build(BuildContext context) => Container(
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(30),
+    ),
+    child: Column(
+      children: [
+        for (var index = 0; index < platforms.length; index++) ...[
+          InkWell(
+            onTap: () => onSelected(platforms[index]),
+            child: SizedBox(
+              height: 82,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Row(
+                  children: [
+                    _AppIcon(platform: platforms[index], size: 48),
+                    const SizedBox(width: 20),
+                    Expanded(
+                      child: RichText(
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        text: TextSpan(
+                          style: const TextStyle(
+                            color: Color(0xFF1D1D1F),
+                            fontSize: 18,
+                          ),
+                          children: [
+                            const TextSpan(text: '用 '),
+                            TextSpan(
+                              text: platforms[index].name,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const TextSpan(text: ' 搜索“'),
+                            TextSpan(
+                              text: keyword,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const TextSpan(text: '”'),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           ),
-          children: [
-            const TextSpan(text: '用 '),
-            TextSpan(
-              text: platform.name,
-              style: const TextStyle(fontWeight: FontWeight.w800),
+          if (index != platforms.length - 1)
+            const Padding(
+              padding: EdgeInsets.only(left: 92, right: 28),
+              child: Divider(height: 1, color: Color(0xFFE9E9E9)),
             ),
-            const TextSpan(text: ' 搜索 “'),
-            TextSpan(
-              text: keyword,
-              style: const TextStyle(fontWeight: FontWeight.w800),
-            ),
-            const TextSpan(text: '”'),
-          ],
-        ),
-      ),
-      trailing: const Icon(Icons.arrow_forward_rounded, size: 18),
-      onTap: onTap,
+        ],
+      ],
     ),
   );
 }
