@@ -111,6 +111,49 @@ class AiClient {
         : '$normalized/v1/chat/completions';
   }
 
+  static String _modelsEndpoint(String apiUrl) {
+    final normalized = apiUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+    final base = normalized.replaceFirst(RegExp(r'/chat/completions$'), '');
+    return base.endsWith('/v1') ? '$base/models' : '$base/v1/models';
+  }
+
+  static String _serverError(http.Response response) {
+    try {
+      final payload = jsonDecode(response.body) as Map<String, dynamic>;
+      final error = payload['error'];
+      final message = error is Map<String, dynamic> ? error['message'] : null;
+      if (message is String && message.trim().isNotEmpty) {
+        return 'HTTP ${response.statusCode}：${message.trim()}';
+      }
+    } catch (_) {}
+    return 'HTTP ${response.statusCode}';
+  }
+
+  static Future<List<String>> listModels(String apiUrl, String key) async {
+    final response = await http
+        .get(
+          Uri.parse(_modelsEndpoint(apiUrl)),
+          headers: {
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $key',
+          },
+        )
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError(_serverError(response));
+    }
+    final payload = jsonDecode(response.body) as Map<String, dynamic>;
+    final data = payload['data'] as List? ?? const [];
+    return data
+        .whereType<Map>()
+        .map((item) => item['id'])
+        .whereType<String>()
+        .where((model) => model.trim().isNotEmpty)
+        .toSet()
+        .toList()
+      ..sort();
+  }
+
   static List<Map<String, String>> _messages(
     AiSettings settings,
     String question,
@@ -146,7 +189,7 @@ class AiClient {
         )
         .timeout(const Duration(seconds: 20));
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError('服务返回 HTTP ${response.statusCode}');
+      throw StateError(_serverError(response));
     }
   }
 
@@ -173,7 +216,10 @@ class AiClient {
           .send(request)
           .timeout(const Duration(seconds: 30));
       if (response.statusCode < 200 || response.statusCode >= 300) {
-        throw StateError('服务返回 HTTP ${response.statusCode}');
+        final body = await response.stream.bytesToString();
+        throw StateError(
+          _serverError(http.Response(body, response.statusCode)),
+        );
       }
       await for (final line
           in response.stream
@@ -2146,7 +2192,9 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   final _prompt = TextEditingController();
   bool _loading = true;
   bool _testing = false;
+  bool _loadingModels = false;
   bool _keyVisible = false;
+  List<String> _availableModels = [];
 
   @override
   void initState() {
@@ -2221,6 +2269,35 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       }
     } finally {
       if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  Future<void> _loadModels() async {
+    if (_url.text.trim().isEmpty || _key.text.trim().isEmpty) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('请先填写 API URL 与 API Key')));
+      return;
+    }
+    setState(() => _loadingModels = true);
+    try {
+      final models = await AiClient.listModels(
+        _url.text.trim(),
+        _key.text.trim(),
+      );
+      if (!mounted) return;
+      setState(() => _availableModels = models);
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('已识别 ${models.length} 个可用模型')));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('获取模型失败：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _loadingModels = false);
     }
   }
 
@@ -2334,6 +2411,50 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                         controller: _model,
                         label: '模型名称',
                         hint: '例如：gpt-4.1-mini',
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          TextButton.icon(
+                            onPressed: _loadingModels ? null : _loadModels,
+                            icon: _loadingModels
+                                ? const SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(LucideIcons.refreshCw, size: 15),
+                            label: Text(_loadingModels ? '正在识别…' : '获取可用模型'),
+                          ),
+                          if (_availableModels.isNotEmpty) ...[
+                            const SizedBox(width: 4),
+                            PopupMenuButton<String>(
+                              tooltip: '选择模型',
+                              onSelected: (model) =>
+                                  setState(() => _model.text = model),
+                              itemBuilder: (context) => _availableModels
+                                  .map(
+                                    (model) => PopupMenuItem(
+                                      value: model,
+                                      child: Text(model),
+                                    ),
+                                  )
+                                  .toList(),
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 8,
+                                ),
+                                child: Text(
+                                  '快速选择',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 8),
                       Align(
