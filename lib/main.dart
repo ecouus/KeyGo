@@ -6,13 +6,51 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() => runApp(const SearchLauncherApp());
 
-class SearchLauncherApp extends StatelessWidget {
+class SearchLauncherApp extends StatefulWidget {
   const SearchLauncherApp({super.key});
+
+  @override
+  State<SearchLauncherApp> createState() => _SearchLauncherAppState();
+}
+
+class _SearchLauncherAppState extends State<SearchLauncherApp> {
+  ThemeMode _themeMode = ThemeMode.system;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTheme();
+  }
+
+  Future<void> _loadTheme() async {
+    final value = (await SharedPreferences.getInstance()).getString(
+      'theme_mode',
+    );
+    final mode = switch (value) {
+      'light' => ThemeMode.light,
+      'dark' => ThemeMode.dark,
+      _ => ThemeMode.system,
+    };
+    if (mounted) setState(() => _themeMode = mode);
+  }
+
+  Future<void> _setTheme(ThemeMode mode) async {
+    setState(() => _themeMode = mode);
+    await (await SharedPreferences.getInstance()).setString(
+      'theme_mode',
+      switch (mode) {
+        ThemeMode.light => 'light',
+        ThemeMode.dark => 'dark',
+        _ => 'system',
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
     title: 'Seekly',
+    themeMode: _themeMode,
     theme: ThemeData(
       useMaterial3: true,
       colorScheme: ColorScheme.fromSeed(
@@ -21,7 +59,15 @@ class SearchLauncherApp extends StatelessWidget {
       ),
       scaffoldBackgroundColor: const Color(0xFFF4F4F4),
     ),
-    home: const SearchHomePage(),
+    darkTheme: ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFFB8A6FF),
+        brightness: Brightness.dark,
+      ),
+      scaffoldBackgroundColor: const Color(0xFF141414),
+    ),
+    home: SearchHomePage(themeMode: _themeMode, onThemeChanged: _setTheme),
   );
 }
 
@@ -127,7 +173,13 @@ const _builtInPlatforms = <SearchPlatform>[
 ];
 
 class SearchHomePage extends StatefulWidget {
-  const SearchHomePage({super.key});
+  const SearchHomePage({
+    super.key,
+    required this.themeMode,
+    required this.onThemeChanged,
+  });
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode> onThemeChanged;
   @override
   State<SearchHomePage> createState() => _SearchHomePageState();
 }
@@ -346,7 +398,11 @@ class _SearchHomePageState extends State<SearchHomePage> {
   Future<void> _openSettings() async {
     final updated = await Navigator.of(context).push<List<SearchPlatform>>(
       MaterialPageRoute(
-        builder: (_) => SettingsPage(customPlatforms: _customPlatforms),
+        builder: (_) => SettingsPage(
+          customPlatforms: _customPlatforms,
+          themeMode: widget.themeMode,
+          onThemeChanged: widget.onThemeChanged,
+        ),
       ),
     );
     if (updated != null && mounted) {
@@ -356,124 +412,138 @@ class _SearchHomePageState extends State<SearchHomePage> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFFF4F4F4),
-    body: SafeArea(
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
-        child: Column(
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                const Text(
-                  'Seekly',
-                  style: TextStyle(
-                    color: Color(0xFF191919),
-                    fontSize: 29,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -1.1,
-                  ),
-                ),
-                IconButton(
-                  tooltip: '设置',
-                  onPressed: _openSettings,
-                  icon: const Icon(Icons.settings_outlined, size: 29),
-                  color: const Color(0xFF202020),
-                ),
-              ],
-            ),
-            Expanded(
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 260),
-                child: _keyword.isEmpty
-                    ? const _EmptyState()
-                    : _PlatformGrid(
-                        keyword: _keyword,
-                        platforms: _platforms,
-                        onSelected: _open,
-                      ),
-              ),
-            ),
-            Container(
-              height: _height,
-              padding: const EdgeInsets.only(left: _radius, right: 6),
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.62),
-                borderRadius: BorderRadius.circular(_radius),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.88)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.10),
-                    blurRadius: 28,
-                    offset: const Offset(0, 10),
-                  ),
-                ],
-              ),
-              child: Row(
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _controller,
-                      focusNode: _focusNode,
-                      autofocus: true,
-                      maxLines: 1,
-                      cursorHeight: 22,
-                      cursorWidth: 1.5,
-                      textInputAction: TextInputAction.search,
-                      textAlignVertical: TextAlignVertical.center,
-                      decoration: const InputDecoration(
-                        isDense: true,
-                        border: InputBorder.none,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                      style: const TextStyle(
-                        color: Color(0xFF1F1F1F),
-                        fontSize: 19,
-                        fontWeight: FontWeight.w500,
-                      ),
+                  Text(
+                    'Seekly',
+                    style: TextStyle(
+                      color: colors.onSurface,
+                      fontSize: 29,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -1.1,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.60),
-                      shape: BoxShape.circle,
-                    ),
-                    child: IconButton(
-                      tooltip: _keyword.isEmpty ? '搜索历史' : '清空',
-                      onPressed: _keyword.isEmpty
-                          ? _showHistory
-                          : _controller.clear,
-                      icon: Icon(
-                        _keyword.isEmpty
-                            ? Icons.history_rounded
-                            : Icons.close_rounded,
-                        color: const Color(0xFF292929),
-                      ),
-                    ),
+                  IconButton(
+                    tooltip: '设置',
+                    onPressed: _openSettings,
+                    icon: const Icon(Icons.settings_outlined, size: 29),
+                    color: colors.onSurface,
                   ),
                 ],
               ),
-            ),
-          ],
+              Expanded(
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 260),
+                  child: _keyword.isEmpty
+                      ? const _EmptyState()
+                      : _PlatformGrid(
+                          keyword: _keyword,
+                          platforms: _platforms,
+                          onSelected: _open,
+                        ),
+                ),
+              ),
+              Container(
+                height: _height,
+                padding: const EdgeInsets.only(left: _radius, right: 6),
+                decoration: BoxDecoration(
+                  color: colors.surface.withValues(alpha: 0.75),
+                  borderRadius: BorderRadius.circular(_radius),
+                  border: Border.all(
+                    color: colors.outlineVariant.withValues(alpha: 0.45),
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.10),
+                      blurRadius: 28,
+                      offset: const Offset(0, 10),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _controller,
+                        focusNode: _focusNode,
+                        autofocus: true,
+                        maxLines: 1,
+                        cursorHeight: 22,
+                        cursorWidth: 1.5,
+                        textInputAction: TextInputAction.search,
+                        textAlignVertical: TextAlignVertical.center,
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          border: InputBorder.none,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                        style: TextStyle(
+                          color: colors.onSurface,
+                          fontSize: 19,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      width: 38,
+                      height: 38,
+                      decoration: BoxDecoration(
+                        color: colors.surfaceContainerHighest.withValues(
+                          alpha: 0.60,
+                        ),
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconButton(
+                        tooltip: _keyword.isEmpty ? '搜索历史' : '清空',
+                        onPressed: _keyword.isEmpty
+                            ? _showHistory
+                            : _controller.clear,
+                        icon: Icon(
+                          _keyword.isEmpty
+                              ? Icons.history_rounded
+                              : Icons.close_rounded,
+                          color: colors.onSurface,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 class SettingsPage extends StatefulWidget {
-  const SettingsPage({super.key, required this.customPlatforms});
+  const SettingsPage({
+    super.key,
+    required this.customPlatforms,
+    required this.themeMode,
+    required this.onThemeChanged,
+  });
   final List<SearchPlatform> customPlatforms;
+  final ThemeMode themeMode;
+  final ValueChanged<ThemeMode> onThemeChanged;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
   late List<SearchPlatform> _customs = [...widget.customPlatforms];
+  late ThemeMode _selectedTheme = widget.themeMode;
   Future<void> _add() async {
     final item = await showModalBottomSheet<SearchPlatform>(
       context: context,
@@ -486,7 +556,6 @@ class _SettingsPageState extends State<SettingsPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: const Color(0xFFF4F4F4),
     appBar: AppBar(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -501,6 +570,37 @@ class _SettingsPageState extends State<SettingsPage> {
     body: ListView(
       padding: const EdgeInsets.fromLTRB(24, 10, 24, 32),
       children: [
+        const Text(
+          '外观',
+          style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
+        ),
+        const SizedBox(height: 10),
+        SegmentedButton<ThemeMode>(
+          segments: const [
+            ButtonSegment(
+              value: ThemeMode.system,
+              icon: Icon(Icons.brightness_auto_outlined),
+              label: Text('跟随系统'),
+            ),
+            ButtonSegment(
+              value: ThemeMode.light,
+              icon: Icon(Icons.light_mode_outlined),
+              label: Text('浅色'),
+            ),
+            ButtonSegment(
+              value: ThemeMode.dark,
+              icon: Icon(Icons.dark_mode_outlined),
+              label: Text('深色'),
+            ),
+          ],
+          selected: {_selectedTheme},
+          onSelectionChanged: (value) {
+            final mode = value.first;
+            setState(() => _selectedTheme = mode);
+            widget.onThemeChanged(mode);
+          },
+        ),
+        const SizedBox(height: 28),
         const Text(
           '默认平台',
           style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
@@ -654,12 +754,12 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
 class _EmptyState extends StatelessWidget {
   const _EmptyState();
   @override
-  Widget build(BuildContext context) => const Center(
-    key: ValueKey('empty'),
+  Widget build(BuildContext context) => Center(
+    key: const ValueKey('empty'),
     child: Text(
       '聚焦搜索，告别无用信息流',
       style: TextStyle(
-        color: Color(0xFF575757),
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
         fontSize: 22,
         fontWeight: FontWeight.w700,
         letterSpacing: -0.4,
@@ -678,63 +778,68 @@ class _PlatformGrid extends StatelessWidget {
   final List<SearchPlatform> platforms;
   final ValueChanged<SearchPlatform> onSelected;
   @override
-  Widget build(BuildContext context) => Column(
-    key: const ValueKey('platforms'),
-    mainAxisAlignment: MainAxisAlignment.center,
-    children: [
-      Text(
-        '选择搜索平台',
-        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-          color: const Color(0xFF202020),
-          fontWeight: FontWeight.w800,
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      key: const ValueKey('platforms'),
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          '选择搜索平台',
+          style: Theme.of(context).textTheme.titleLarge?.copyWith(
+            color: colors.onSurface,
+            fontWeight: FontWeight.w800,
+          ),
         ),
-      ),
-      const SizedBox(height: 6),
-      Text(
-        '搜索 “$keyword”',
-        style: const TextStyle(color: Color(0xFF8B8B8B), fontSize: 15),
-      ),
-      const SizedBox(height: 28),
-      GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: 4,
-          mainAxisSpacing: 16,
-          crossAxisSpacing: 12,
-          childAspectRatio: 0.92,
+        const SizedBox(height: 6),
+        Text(
+          '搜索 “$keyword”',
+          style: TextStyle(color: colors.onSurfaceVariant, fontSize: 15),
         ),
-        itemCount: platforms.length,
-        itemBuilder: (context, index) {
-          final p = platforms[index];
-          return InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () => onSelected(p),
-            child: Ink(
-              decoration: BoxDecoration(
-                color: Colors.white.withValues(alpha: 0.45),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.62)),
-              ),
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  _AppIcon(platform: p, size: 54),
-                  const SizedBox(height: 8),
-                  Text(
-                    p.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
+        const SizedBox(height: 28),
+        GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 4,
+            mainAxisSpacing: 16,
+            crossAxisSpacing: 12,
+            childAspectRatio: 0.92,
+          ),
+          itemCount: platforms.length,
+          itemBuilder: (context, index) {
+            final p = platforms[index];
+            return InkWell(
+              borderRadius: BorderRadius.circular(20),
+              onTap: () => onSelected(p),
+              child: Ink(
+                decoration: BoxDecoration(
+                  color: colors.surface.withValues(alpha: 0.60),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: colors.outlineVariant.withValues(alpha: 0.45),
                   ),
-                ],
+                ),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _AppIcon(platform: p, size: 54),
+                    const SizedBox(height: 8),
+                    Text(
+                      p.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
               ),
-            ),
-          );
-        },
-      ),
-    ],
-  );
+            );
+          },
+        ),
+      ],
+    );
+  }
 }
 
 class _PlatformTile extends StatelessWidget {
@@ -798,26 +903,48 @@ class _AppIconState extends State<_AppIcon> {
     } catch (_) {}
   }
 
+  Widget _fallbackIcon() => Center(
+    child: Text(
+      widget.platform.shortName,
+      style: TextStyle(
+        color: Colors.white,
+        fontSize: widget.size * .4,
+        fontWeight: FontWeight.w800,
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => Container(
     width: widget.size,
     height: widget.size,
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: widget.platform.color,
+      color: Colors.white,
       shape: BoxShape.circle,
+      border: Border.all(color: Colors.black.withValues(alpha: 0.06)),
     ),
     child: _bytes == null
-        ? Center(
-            child: Text(
-              widget.platform.shortName,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: widget.size * .4,
-                fontWeight: FontWeight.w800,
+        ? DecoratedBox(
+            decoration: BoxDecoration(
+              color: widget.platform.color,
+              shape: BoxShape.circle,
+            ),
+            child: _fallbackIcon(),
+          )
+        : Padding(
+            padding: EdgeInsets.all(widget.size * .10),
+            child: Image.memory(
+              _bytes!,
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) => DecoratedBox(
+                decoration: BoxDecoration(
+                  color: widget.platform.color,
+                  shape: BoxShape.circle,
+                ),
+                child: _fallbackIcon(),
               ),
             ),
-          )
-        : Image.memory(_bytes!, fit: BoxFit.cover),
+          ),
   );
 }
