@@ -1,6 +1,6 @@
 # KeyGo
 
-一款专注、快速的 Android 聚合搜索工具。输入一次关键词，即可直接选择小红书、B 站、抖音、微博、美团、淘宝、京东、拼多多等平台进行搜索，减少在信息流中反复打开应用和输入关键词的步骤。
+一款专注、快速的 Android 聚合搜索工具。输入一次关键词，即可直接选择小红书、B 站、抖音、微博、美团、淘宝、京东、拼多多等平台进行搜索，也可以使用自定义 AI 接口整理答案，减少在信息流中反复打开应用和输入关键词的步骤。
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter)](https://flutter.dev/)
 [![Platform](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)](https://www.android.com/)
@@ -9,14 +9,18 @@
 
 ## 功能
 
-- 一次输入关键词，快速跳转到多个平台搜索结果
-- 内置 8 个常用平台，并支持添加自定义搜索平台
-- 支持编辑、删除和拖动排序平台
-- 提供动作列表和紧凑网格两种展示方式
+- 一次输入关键词，直接跳转到已安装 App 的搜索结果
+- 内置常用平台，并支持添加、编辑和删除自定义搜索平台
+- 每个平台均可独立启用、停用、拖动排序和诊断跳转能力
+- 支持“全部”“内容”“购物”“本地生活”等多套搜索配置
+- 提供动作列表和紧凑网格两种搜索结果展示方式
 - 保存本地搜索历史，可随时清除
+- 可选 AI 搜索：支持 OpenAI 兼容接口、模型自动发现、流式回答和 Markdown 渲染
+- AI 回答支持上下文追问、请求取消，以及 Responses API 原生 Web Search 与内联来源链接
+- AI 功能默认关闭，未启用时不会在首页显示 AI 搜索入口
 - 支持系统、浅色和深色主题
 - 启动图标自动跟随 Android 系统深浅色模式
-- 使用 Shadcn UI 与 Lucide 图标构建简洁统一的界面
+- 使用 Shadcn UI 与 Lucide 图标构建简洁、统一的圆角界面
 
 ## 界面预览
 
@@ -30,7 +34,9 @@
 
 前往 [GitHub Releases](https://github.com/ecouus/KeyGo/releases) 下载最新 APK。
 
-当前版本：`v1.17.1`
+当前稳定版本：`v2.0.0`（应用版本 `2.0.0+59`）
+
+当前提供的 APK 为 `arm64-v8a` 架构，适用于绝大多数现代 Android 真机。
 
 > Android 安装第三方 APK 时可能需要允许浏览器或文件管理器“安装未知应用”。请只从本仓库的 Releases 页面下载安装包。
 
@@ -55,13 +61,13 @@ flutter run
 ### 构建 APK
 
 ```bash
-flutter build apk --release
+flutter build apk --release --split-per-abi
 ```
 
-构建结果位于：
+arm64 构建结果位于：
 
 ```text
-build/app/outputs/flutter-apk/app-release.apk
+build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
 ```
 
 ## 自定义搜索平台
@@ -73,6 +79,19 @@ https://example.com/search?q={keyword}
 ```
 
 KeyGo 会在搜索时将占位符替换为经过编码的用户输入内容。
+
+平台的 App 内跳转能力取决于目标应用公开或实际支持的 URL Scheme、Android Intent 和 Deep Link。不同版本的目标应用可能具有不同兼容性，可在搜索配置页使用平台诊断功能检查。
+
+## AI 搜索
+
+AI 搜索默认关闭。启用方式：
+
+1. 打开“设置 → AI 搜索”。
+2. 填写 OpenAI 兼容的 API URL 和 API Key。
+3. 自动获取或手动选择模型，并测试连接。
+4. 返回首页输入问题，选择首个“使用 AI 回答”入口。
+
+KeyGo 使用 Responses API 的 `web_search` 工具进行原生联网搜索。接口服务商和所选模型需要实际支持该能力；不支持时服务端可能返回错误。AI 回答会以 Markdown 渲染，来源链接直接显示在回答中。
 
 ## 项目结构
 
@@ -86,7 +105,9 @@ RELEASES.md               本地版本记录
 
 ## 隐私
 
-搜索平台配置和搜索历史保存在设备本地。KeyGo 本身不提供账号系统，也不会将这些数据上传到 KeyGo 服务器。
+搜索平台配置、搜索方案和搜索历史保存在设备本地。API Key 使用 Android Keystore 支持的安全存储保存，不写入项目文件或普通偏好设置。
+
+KeyGo 本身不提供账号系统或中转服务器。启用 AI 搜索后，用户输入和必要的上下文会直接发送至用户自行配置的第三方 API 服务；其数据处理方式由相应服务商决定。
 
 ## License
 
