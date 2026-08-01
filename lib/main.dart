@@ -69,7 +69,7 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     debugShowCheckedModeBanner: false,
-    title: 'Seekly',
+    title: 'KeyGo',
     themeMode: _themeMode,
     theme: ThemeData(
       useMaterial3: true,
@@ -464,7 +464,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Text(
-                    'Seekly',
+                    'KeyGo',
                     style: TextStyle(
                       color: colors.onSurface,
                       fontSize: 29,
