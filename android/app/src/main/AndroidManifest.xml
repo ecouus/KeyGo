@@ -37,6 +37,11 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Allows user-added apps to be launched by their explicit package. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+        </intent>
         <package android:name="com.xingin.xhs"/>
         <package android:name="tv.danmaku.bili"/>
         <package android:name="com.ss.android.ugc.aweme"/>

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -8,22 +10,19 @@ class SearchLauncherApp extends StatelessWidget {
   const SearchLauncherApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'Seekly',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF6750A4),
-          brightness: Brightness.light,
-        ),
-        useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF4F4F4),
+  Widget build(BuildContext context) => MaterialApp(
+    debugShowCheckedModeBanner: false,
+    title: 'Seekly',
+    theme: ThemeData(
+      useMaterial3: true,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: const Color(0xFF6750A4),
+        brightness: Brightness.light,
       ),
-      themeMode: ThemeMode.light,
-      home: const SearchHomePage(),
-    );
-  }
+      scaffoldBackgroundColor: const Color(0xFFF4F4F4),
+    ),
+    home: const SearchHomePage(),
+  );
 }
 
 class SearchPlatform {
@@ -32,108 +31,127 @@ class SearchPlatform {
     required this.shortName,
     required this.color,
     required this.packageName,
-    required this.buildDeepLink,
+    required this.deepLinkTemplate,
+    this.isBuiltIn = true,
   });
 
   final String name;
   final String shortName;
   final Color color;
   final String packageName;
-  final String Function(String keyword) buildDeepLink;
+  final String deepLinkTemplate;
+  final bool isBuiltIn;
+
+  String buildDeepLink(String keyword) => deepLinkTemplate.replaceAll(
+    '{keyword}',
+    Uri.encodeQueryComponent(keyword),
+  );
+
+  Map<String, dynamic> toJson() => {
+    'name': name,
+    'shortName': shortName,
+    'color': color.toARGB32(),
+    'packageName': packageName,
+    'deepLinkTemplate': deepLinkTemplate,
+  };
+
+  factory SearchPlatform.fromJson(Map<String, dynamic> json) => SearchPlatform(
+    name: json['name'] as String,
+    shortName: json['shortName'] as String? ?? (json['name'] as String)[0],
+    color: Color(json['color'] as int? ?? 0xFF555555),
+    packageName: json['packageName'] as String,
+    deepLinkTemplate: json['deepLinkTemplate'] as String,
+    isBuiltIn: false,
+  );
 }
 
-final platforms = <SearchPlatform>[
+const _builtInPlatforms = <SearchPlatform>[
   SearchPlatform(
     name: '小红书',
     shortName: '红',
-    color: const Color(0xFFFF2442),
+    color: Color(0xFFFF2442),
     packageName: 'com.xingin.xhs',
-    buildDeepLink: (q) =>
-        'xhsdiscover://search/result?keyword=${Uri.encodeQueryComponent(q)}',
+    deepLinkTemplate: 'xhsdiscover://search/result?keyword={keyword}',
   ),
   SearchPlatform(
     name: 'B站',
     shortName: 'B',
-    color: const Color(0xFF00A1D6),
+    color: Color(0xFF00A1D6),
     packageName: 'tv.danmaku.bili',
-    buildDeepLink: (q) =>
-        'bilibili://search?keyword=${Uri.encodeQueryComponent(q)}',
+    deepLinkTemplate: 'bilibili://search?keyword={keyword}',
   ),
   SearchPlatform(
     name: '抖音',
     shortName: '抖',
-    color: const Color(0xFF161823),
+    color: Color(0xFF161823),
     packageName: 'com.ss.android.ugc.aweme',
-    buildDeepLink: (q) =>
-        'snssdk1128://search?keyword=${Uri.encodeQueryComponent(q)}',
+    deepLinkTemplate: 'snssdk1128://search?keyword={keyword}',
   ),
   SearchPlatform(
     name: '微博',
     shortName: '微',
-    color: const Color(0xFFE6162D),
+    color: Color(0xFFE6162D),
     packageName: 'com.sina.weibo',
-    buildDeepLink: (q) =>
-        'sinaweibo://searchall?q=${Uri.encodeQueryComponent(q)}',
+    deepLinkTemplate: 'sinaweibo://searchall?q={keyword}',
   ),
   SearchPlatform(
     name: '美团',
     shortName: '美',
-    color: const Color(0xFFFFC300),
+    color: Color(0xFFFFC300),
     packageName: 'com.sankuai.meituan',
-    buildDeepLink: (q) =>
-        'imeituan://www.meituan.com/search?q=${Uri.encodeQueryComponent(q)}',
+    deepLinkTemplate: 'imeituan://www.meituan.com/search?q={keyword}',
   ),
   SearchPlatform(
     name: '淘宝',
     shortName: '淘',
-    color: const Color(0xFFFF5000),
+    color: Color(0xFFFF5000),
     packageName: 'com.taobao.taobao',
-    buildDeepLink: (q) =>
-        'taobao://s.taobao.com?q=${Uri.encodeQueryComponent(q)}',
+    deepLinkTemplate: 'taobao://s.taobao.com?q={keyword}',
   ),
   SearchPlatform(
     name: '京东',
     shortName: '京',
-    color: const Color(0xFFE1251B),
+    color: Color(0xFFE1251B),
     packageName: 'com.jingdong.app.mall',
-    buildDeepLink: (q) {
-      final escaped = q.replaceAll('"', r'\"');
-      final params =
-          '{"category":"jump","des":"productList","keyWord":"$escaped","from":"search"}';
-      return 'openjd://virtual?params=${Uri.encodeQueryComponent(params)}';
-    },
+    deepLinkTemplate:
+        'openjd://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22productList%22%2C%22keyWord%22%3A%22{keyword}%22%2C%22from%22%3A%22search%22%7D',
   ),
   SearchPlatform(
     name: '拼多多',
     shortName: '拼',
-    color: const Color(0xFFE02E24),
+    color: Color(0xFFE02E24),
     packageName: 'com.xunmeng.pinduoduo',
-    buildDeepLink: (q) =>
-        'pinduoduo://com.xunmeng.pinduoduo/search_result.html?search_key=${Uri.encodeQueryComponent(q)}',
+    deepLinkTemplate:
+        'pinduoduo://com.xunmeng.pinduoduo/search_result.html?search_key={keyword}',
   ),
 ];
 
 class SearchHomePage extends StatefulWidget {
   const SearchHomePage({super.key});
-
   @override
   State<SearchHomePage> createState() => _SearchHomePageState();
 }
 
 class _SearchHomePageState extends State<SearchHomePage> {
-  static const _appLauncher = MethodChannel('aggregate_search/app_launcher');
-  static const _searchBarHeight = 50.0;
-  static const _searchBarRadius = _searchBarHeight / 2;
+  static const _channel = MethodChannel('aggregate_search/app_launcher');
+  static const _height = 50.0;
+  static const _radius = _height / 2;
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
   String _keyword = '';
   List<String> _history = [];
+  List<SearchPlatform> _customPlatforms = [];
   bool _opening = false;
+
+  List<SearchPlatform> get _platforms => [
+    ..._builtInPlatforms,
+    ..._customPlatforms,
+  ];
 
   @override
   void initState() {
     super.initState();
-    _loadHistory();
+    _loadLocalData();
     _requestFocusAndKeyboard();
     _controller.addListener(() {
       final value = _controller.text.trim();
@@ -154,37 +172,56 @@ class _SearchHomePageState extends State<SearchHomePage> {
       if (!mounted) return;
       _focusNode.requestFocus();
       await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
-      await _appLauncher.invokeMethod<void>('showKeyboard');
+      await _channel.invokeMethod<void>('showKeyboard');
     });
   }
 
-  Future<void> _loadHistory() async {
+  Future<void> _loadLocalData() async {
     try {
-      final preferences = await SharedPreferences.getInstance();
-      final saved = preferences.getStringList('search_history') ?? [];
-      if (mounted) setState(() => _history = saved);
-    } catch (_) {
-      // Search remains usable when local storage is temporarily unavailable.
-    }
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('custom_platforms');
+      final customs = raw == null
+          ? <SearchPlatform>[]
+          : (jsonDecode(raw) as List)
+                .map(
+                  (item) =>
+                      SearchPlatform.fromJson(item as Map<String, dynamic>),
+                )
+                .toList();
+      if (mounted) {
+        setState(() {
+          _history = prefs.getStringList('search_history') ?? [];
+          _customPlatforms = customs;
+        });
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _persistCustomPlatforms() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      'custom_platforms',
+      jsonEncode(_customPlatforms.map((e) => e.toJson()).toList()),
+    );
   }
 
   Future<void> _saveSearch(String keyword) async {
-    final value = keyword.trim();
-    if (value.isEmpty) return;
-    final updated = [value, ..._history.where((item) => item != value)];
+    if (keyword.isEmpty) return;
+    final updated = [keyword, ..._history.where((item) => item != keyword)];
     if (updated.length > 20) updated.removeRange(20, updated.length);
     setState(() => _history = updated);
     try {
-      final preferences = await SharedPreferences.getInstance();
-      await preferences.setStringList('search_history', updated);
+      await (await SharedPreferences.getInstance()).setStringList(
+        'search_history',
+        updated,
+      );
     } catch (_) {}
   }
 
   Future<void> _clearHistory() async {
     setState(() => _history = []);
     try {
-      final preferences = await SharedPreferences.getInstance();
-      await preferences.remove('search_history');
+      await (await SharedPreferences.getInstance()).remove('search_history');
     } catch (_) {}
   }
 
@@ -204,7 +241,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
     setState(() => _opening = true);
     String? status;
     try {
-      status = await _appLauncher.invokeMethod<String>('openSearch', {
+      status = await _channel.invokeMethod<String>('openSearch', {
         'packageName': platform.packageName,
         'deepLink': platform.buildDeepLink(_keyword),
       });
@@ -226,314 +263,561 @@ class _SearchHomePageState extends State<SearchHomePage> {
     }
   }
 
-  void _showNotReady(String label) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text('$label功能即将上线')));
-  }
-
-  Future<void> _showHistory() async {
-    await showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (sheetContext) {
-        return StatefulBuilder(
-          builder: (context, setSheetState) {
-            return Container(
-              padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
-              decoration: const BoxDecoration(
-                color: Color(0xFFF8F8F8),
-                borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-              ),
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 38,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFD1D1D1),
-                        borderRadius: BorderRadius.circular(4),
-                      ),
-                    ),
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        const Text(
-                          '搜索记录',
-                          style: TextStyle(
-                            fontSize: 20,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                        const Spacer(),
-                        if (_history.isNotEmpty)
-                          TextButton(
-                            onPressed: () async {
-                              await _clearHistory();
-                              setSheetState(() {});
-                            },
-                            child: const Text('清空'),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    if (_history.isEmpty)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 34),
-                        child: Text(
-                          '还没有搜索记录',
-                          style: TextStyle(color: Color(0xFF858585)),
-                        ),
-                      )
-                    else
-                      Flexible(
-                        child: ListView.separated(
-                          shrinkWrap: true,
-                          itemCount: _history.length,
-                          separatorBuilder: (_, _) => const Divider(height: 1),
-                          itemBuilder: (_, index) {
-                            final keyword = _history[index];
-                            return ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              leading: const Icon(
-                                Icons.history_rounded,
-                                color: Color(0xFF777777),
-                              ),
-                              title: Text(keyword),
-                              onTap: () {
-                                Navigator.pop(sheetContext);
-                                _useHistory(keyword);
-                              },
-                            );
-                          },
-                        ),
-                      ),
-                  ],
+  Future<void> _showHistory() => showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: Colors.transparent,
+    builder: (sheetContext) => StatefulBuilder(
+      builder: (context, setSheetState) => Container(
+        padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
+        decoration: const BoxDecoration(
+          color: Color(0xFFF8F8F8),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD1D1D1),
+                  borderRadius: BorderRadius.circular(4),
                 ),
               ),
-            );
-          },
-        );
-      },
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: const Color(0xFFF4F4F4),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
-          child: Column(
-            children: [
+              const SizedBox(height: 18),
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Text(
-                    'Seekly',
-                    style: TextStyle(
-                      color: Color(0xFF191919),
-                      fontSize: 29,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -1.1,
+                    '搜索记录',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                  ),
+                  const Spacer(),
+                  if (_history.isNotEmpty)
+                    TextButton(
+                      onPressed: () async {
+                        await _clearHistory();
+                        setSheetState(() {});
+                      },
+                      child: const Text('清空'),
                     ),
-                  ),
-                  IconButton(
-                    tooltip: '设置',
-                    onPressed: () => _showNotReady('设置'),
-                    icon: const Icon(Icons.settings_outlined, size: 29),
-                    color: const Color(0xFF202020),
-                  ),
                 ],
               ),
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 260),
-                  child: _keyword.isEmpty
-                      ? const _EmptyState()
-                      : _PlatformGrid(keyword: _keyword, onSelected: _open),
-                ),
-              ),
-              Container(
-                height: _searchBarHeight,
-                padding: const EdgeInsets.only(
-                  left: _searchBarRadius,
-                  right: 6,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.62),
-                  borderRadius: BorderRadius.circular(_searchBarRadius),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.88),
+              const SizedBox(height: 6),
+              if (_history.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 34),
+                  child: Text(
+                    '还没有搜索记录',
+                    style: TextStyle(color: Color(0xFF858585)),
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.10),
-                      blurRadius: 28,
-                      offset: const Offset(0, 10),
-                    ),
-                  ],
+                )
+              else
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    itemCount: _history.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (_, index) {
+                      final keyword = _history[index];
+                      return ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.history_rounded,
+                          color: Color(0xFF777777),
+                        ),
+                        title: Text(keyword),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          _useHistory(keyword);
+                        },
+                      );
+                    },
+                  ),
                 ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _controller,
-                        focusNode: _focusNode,
-                        autofocus: true,
-                        maxLines: 1,
-                        cursorHeight: 22,
-                        cursorWidth: 1.5,
-                        textInputAction: TextInputAction.search,
-                        textAlignVertical: TextAlignVertical.center,
-                        decoration: const InputDecoration(
-                          isDense: true,
-                          border: InputBorder.none,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                        style: const TextStyle(
-                          color: Color(0xFF1F1F1F),
-                          fontSize: 19,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Container(
-                      width: 38,
-                      height: 38,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.60),
-                        shape: BoxShape.circle,
-                      ),
-                      child: IconButton(
-                        tooltip: _keyword.isEmpty ? '搜索历史' : '清空',
-                        onPressed: _keyword.isEmpty
-                            ? _showHistory
-                            : _controller.clear,
-                        icon: Icon(
-                          _keyword.isEmpty
-                              ? Icons.history_rounded
-                              : Icons.close_rounded,
-                          color: const Color(0xFF292929),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
             ],
           ),
         ),
       ),
+    ),
+  );
+
+  Future<void> _openSettings() async {
+    final updated = await Navigator.of(context).push<List<SearchPlatform>>(
+      MaterialPageRoute(
+        builder: (_) => SettingsPage(customPlatforms: _customPlatforms),
+      ),
+    );
+    if (updated != null && mounted) {
+      setState(() => _customPlatforms = updated);
+      await _persistCustomPlatforms();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFFF4F4F4),
+    body: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
+        child: Column(
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text(
+                  'Seekly',
+                  style: TextStyle(
+                    color: Color(0xFF191919),
+                    fontSize: 29,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -1.1,
+                  ),
+                ),
+                IconButton(
+                  tooltip: '设置',
+                  onPressed: _openSettings,
+                  icon: const Icon(Icons.settings_outlined, size: 29),
+                  color: const Color(0xFF202020),
+                ),
+              ],
+            ),
+            Expanded(
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 260),
+                child: _keyword.isEmpty
+                    ? const _EmptyState()
+                    : _PlatformGrid(
+                        keyword: _keyword,
+                        platforms: _platforms,
+                        onSelected: _open,
+                      ),
+              ),
+            ),
+            Container(
+              height: _height,
+              padding: const EdgeInsets.only(left: _radius, right: 6),
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.62),
+                borderRadius: BorderRadius.circular(_radius),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.88)),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.10),
+                    blurRadius: 28,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _controller,
+                      focusNode: _focusNode,
+                      autofocus: true,
+                      maxLines: 1,
+                      cursorHeight: 22,
+                      cursorWidth: 1.5,
+                      textInputAction: TextInputAction.search,
+                      textAlignVertical: TextAlignVertical.center,
+                      decoration: const InputDecoration(
+                        isDense: true,
+                        border: InputBorder.none,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                      style: const TextStyle(
+                        color: Color(0xFF1F1F1F),
+                        fontSize: 19,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.60),
+                      shape: BoxShape.circle,
+                    ),
+                    child: IconButton(
+                      tooltip: _keyword.isEmpty ? '搜索历史' : '清空',
+                      onPressed: _keyword.isEmpty
+                          ? _showHistory
+                          : _controller.clear,
+                      icon: Icon(
+                        _keyword.isEmpty
+                            ? Icons.history_rounded
+                            : Icons.close_rounded,
+                        color: const Color(0xFF292929),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class SettingsPage extends StatefulWidget {
+  const SettingsPage({super.key, required this.customPlatforms});
+  final List<SearchPlatform> customPlatforms;
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  late List<SearchPlatform> _customs = [...widget.customPlatforms];
+  Future<void> _add() async {
+    final item = await showModalBottomSheet<SearchPlatform>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => const _AddPlatformSheet(),
+    );
+    if (item != null) setState(() => _customs = [..._customs, item]);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFFF4F4F4),
+    appBar: AppBar(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      title: const Text('平台设置', style: TextStyle(fontWeight: FontWeight.w800)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, _customs),
+          child: const Text('完成'),
+        ),
+      ],
+    ),
+    body: ListView(
+      padding: const EdgeInsets.fromLTRB(24, 10, 24, 32),
+      children: [
+        const Text(
+          '默认平台',
+          style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
+        ),
+        const SizedBox(height: 10),
+        ..._builtInPlatforms.map((p) => _PlatformTile(platform: p)),
+        const SizedBox(height: 24),
+        Row(
+          children: [
+            const Text(
+              '我的平台',
+              style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
+            ),
+            const Spacer(),
+            TextButton.icon(
+              onPressed: _add,
+              icon: const Icon(Icons.add, size: 18),
+              label: const Text('添加'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        if (_customs.isEmpty)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 24),
+            child: Center(
+              child: Text(
+                '添加高德、Edge、大众点评等常用搜索入口',
+                style: TextStyle(color: Color(0xFF858585)),
+              ),
+            ),
+          ),
+        ..._customs.asMap().entries.map(
+          (entry) => _PlatformTile(
+            platform: entry.value,
+            deleteAction: () => setState(() => _customs.removeAt(entry.key)),
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _AddPlatformSheet extends StatefulWidget {
+  const _AddPlatformSheet();
+  @override
+  State<_AddPlatformSheet> createState() => _AddPlatformSheetState();
+}
+
+class _AddPlatformSheetState extends State<_AddPlatformSheet> {
+  final _name = TextEditingController();
+  final _package = TextEditingController();
+  final _link = TextEditingController();
+  @override
+  void dispose() {
+    _name.dispose();
+    _package.dispose();
+    _link.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final name = _name.text.trim();
+    final package = _package.text.trim();
+    final link = _link.text.trim();
+    if (name.isEmpty || package.isEmpty || !link.contains('{keyword}')) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请填写名称、包名，以及包含 {keyword} 的链接模板')),
+      );
+      return;
+    }
+    Navigator.pop(
+      context,
+      SearchPlatform(
+        name: name,
+        shortName: name[0],
+        color: const Color(0xFF5B5B5B),
+        packageName: package,
+        deepLinkTemplate: link,
+        isBuiltIn: false,
+      ),
     );
   }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
+      decoration: const BoxDecoration(
+        color: Color(0xFFF8F8F8),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: const Color(0xFFD1D1D1),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+            ),
+            const SizedBox(height: 20),
+            const Text(
+              '添加搜索平台',
+              style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              '图标将自动使用手机中已安装 App 的图标。',
+              style: TextStyle(color: Color(0xFF777777)),
+            ),
+            const SizedBox(height: 18),
+            TextField(
+              controller: _name,
+              decoration: const InputDecoration(labelText: 'App 名称，例如：高德地图'),
+            ),
+            TextField(
+              controller: _package,
+              decoration: const InputDecoration(
+                labelText: 'Android 包名，例如：com.autonavi.minimap',
+              ),
+            ),
+            TextField(
+              controller: _link,
+              keyboardType: TextInputType.url,
+              decoration: const InputDecoration(
+                labelText: '搜索链接模板',
+                helperText: '用 {keyword} 代表用户输入的搜索词',
+              ),
+            ),
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(onPressed: _save, child: const Text('添加平台')),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _EmptyState extends StatelessWidget {
   const _EmptyState();
-
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      key: const ValueKey('empty'),
-      child: const Text(
-        '聚焦搜索，告别无用信息流',
-        style: TextStyle(
-          color: Color(0xFF575757),
-          fontSize: 22,
-          fontWeight: FontWeight.w700,
-          letterSpacing: -0.4,
-        ),
+  Widget build(BuildContext context) => const Center(
+    key: ValueKey('empty'),
+    child: Text(
+      '聚焦搜索，告别无用信息流',
+      style: TextStyle(
+        color: Color(0xFF575757),
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -0.4,
       ),
-    );
-  }
+    ),
+  );
 }
 
 class _PlatformGrid extends StatelessWidget {
-  const _PlatformGrid({required this.keyword, required this.onSelected});
+  const _PlatformGrid({
+    required this.keyword,
+    required this.platforms,
+    required this.onSelected,
+  });
   final String keyword;
+  final List<SearchPlatform> platforms;
   final ValueChanged<SearchPlatform> onSelected;
+  @override
+  Widget build(BuildContext context) => Column(
+    key: const ValueKey('platforms'),
+    mainAxisAlignment: MainAxisAlignment.center,
+    children: [
+      Text(
+        '选择搜索平台',
+        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+          color: const Color(0xFF202020),
+          fontWeight: FontWeight.w800,
+        ),
+      ),
+      const SizedBox(height: 6),
+      Text(
+        '搜索 “$keyword”',
+        style: const TextStyle(color: Color(0xFF8B8B8B), fontSize: 15),
+      ),
+      const SizedBox(height: 28),
+      GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 4,
+          mainAxisSpacing: 16,
+          crossAxisSpacing: 12,
+          childAspectRatio: 0.92,
+        ),
+        itemCount: platforms.length,
+        itemBuilder: (context, index) {
+          final p = platforms[index];
+          return InkWell(
+            borderRadius: BorderRadius.circular(20),
+            onTap: () => onSelected(p),
+            child: Ink(
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.45),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.62)),
+              ),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _AppIcon(platform: p, size: 54),
+                  const SizedBox(height: 8),
+                  Text(
+                    p.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    ],
+  );
+}
+
+class _PlatformTile extends StatelessWidget {
+  const _PlatformTile({required this.platform, this.deleteAction});
+  final SearchPlatform platform;
+  final VoidCallback? deleteAction;
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    leading: _AppIcon(platform: platform, size: 42),
+    title: Text(
+      platform.name,
+      style: const TextStyle(fontWeight: FontWeight.w700),
+    ),
+    subtitle: Text(
+      platform.packageName,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    ),
+    trailing: deleteAction == null
+        ? const Icon(Icons.lock_outline, size: 18, color: Color(0xFF999999))
+        : IconButton(
+            onPressed: deleteAction,
+            tooltip: '删除',
+            icon: const Icon(Icons.delete_outline),
+          ),
+  );
+}
+
+class _AppIcon extends StatefulWidget {
+  const _AppIcon({required this.platform, required this.size});
+  final SearchPlatform platform;
+  final double size;
+  @override
+  State<_AppIcon> createState() => _AppIconState();
+}
+
+class _AppIconState extends State<_AppIcon> {
+  static const _channel = MethodChannel('aggregate_search/app_launcher');
+  Uint8List? _bytes;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      key: const ValueKey('platforms'),
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          '选择搜索平台',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            color: const Color(0xFF202020),
-            fontWeight: FontWeight.w800,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          '搜索 “$keyword”',
-          style: const TextStyle(color: Color(0xFF8B8B8B), fontSize: 15),
-        ),
-        const SizedBox(height: 28),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 4,
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 12,
-            childAspectRatio: 0.92,
-          ),
-          itemCount: platforms.length,
-          itemBuilder: (context, index) {
-            final platform = platforms[index];
-            return InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () => onSelected(platform),
-              child: Ink(
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.62),
-                  ),
-                ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Container(
-                      width: 54,
-                      height: 54,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: platform.color,
-                        shape: BoxShape.circle,
-                      ),
-                      child: Text(
-                        platform.shortName,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      platform.name,
-                      maxLines: 1,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      ],
-    );
+  void didUpdateWidget(covariant _AppIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.platform.packageName != widget.platform.packageName) _load();
   }
+
+  Future<void> _load() async {
+    try {
+      final data = await _channel.invokeListMethod<int>('getAppIcon', {
+        'packageName': widget.platform.packageName,
+      });
+      if (mounted && data != null) {
+        setState(() => _bytes = Uint8List.fromList(data));
+      }
+    } catch (_) {}
+  }
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: widget.size,
+    height: widget.size,
+    clipBehavior: Clip.antiAlias,
+    decoration: BoxDecoration(
+      color: widget.platform.color,
+      shape: BoxShape.circle,
+    ),
+    child: _bytes == null
+        ? Center(
+            child: Text(
+              widget.platform.shortName,
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: widget.size * .4,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          )
+        : Image.memory(_bytes!, fit: BoxFit.cover),
+  );
 }

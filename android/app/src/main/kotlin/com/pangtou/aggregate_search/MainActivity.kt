@@ -3,7 +3,10 @@ package com.pangtou.aggregate_search
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
+import android.graphics.drawable.Drawable
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import io.flutter.embedding.android.FlutterActivity
@@ -31,6 +34,10 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(openAppSearch(packageName, deepLink))
                     }
+                    "getAppIcon" -> {
+                        val packageName = call.argument<String>("packageName")
+                        result.success(packageName?.let { appIconBytes(it) })
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -50,9 +57,6 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun openAppSearch(packageName: String, deepLink: String): String {
-        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-            ?: return "notInstalled"
-
         val searchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
             setPackage(packageName)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -62,12 +66,35 @@ class MainActivity : FlutterActivity() {
             startActivity(searchIntent)
             "search"
         } catch (_: ActivityNotFoundException) {
+            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                ?: return "notInstalled"
             try {
                 startActivity(launchIntent)
                 "home"
             } catch (_: ActivityNotFoundException) {
                 "error"
             }
+        }
+    }
+
+    private fun appIconBytes(packageName: String): ByteArray? = try {
+        val drawable = packageManager.getApplicationIcon(packageName)
+        val bitmap = drawable.toBitmap()
+        java.io.ByteArrayOutputStream().use { output ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
+            output.toByteArray()
+        }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun Drawable.toBitmap(): Bitmap {
+        if (this is android.graphics.drawable.BitmapDrawable) return bitmap
+        val width = if (intrinsicWidth > 0) intrinsicWidth else 128
+        val height = if (intrinsicHeight > 0) intrinsicHeight else 128
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
+            setBounds(0, 0, bitmap.width, bitmap.height)
+            draw(Canvas(bitmap))
         }
     }
 }
