@@ -6,6 +6,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() => runApp(const SearchLauncherApp());
 
+enum PlatformDisplayMode { cards, compact, list }
+
 class SearchLauncherApp extends StatefulWidget {
   const SearchLauncherApp({super.key});
 
@@ -15,6 +17,7 @@ class SearchLauncherApp extends StatefulWidget {
 
 class _SearchLauncherAppState extends State<SearchLauncherApp> {
   ThemeMode _themeMode = ThemeMode.system;
+  PlatformDisplayMode _displayMode = PlatformDisplayMode.cards;
 
   @override
   void initState() {
@@ -23,15 +26,24 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
   }
 
   Future<void> _loadTheme() async {
-    final value = (await SharedPreferences.getInstance()).getString(
-      'theme_mode',
-    );
+    final prefs = await SharedPreferences.getInstance();
+    final value = prefs.getString('theme_mode');
     final mode = switch (value) {
       'light' => ThemeMode.light,
       'dark' => ThemeMode.dark,
       _ => ThemeMode.system,
     };
-    if (mounted) setState(() => _themeMode = mode);
+    final displayMode = switch (prefs.getString('platform_display_mode')) {
+      'compact' => PlatformDisplayMode.compact,
+      'list' => PlatformDisplayMode.list,
+      _ => PlatformDisplayMode.cards,
+    };
+    if (mounted) {
+      setState(() {
+        _themeMode = mode;
+        _displayMode = displayMode;
+      });
+    }
   }
 
   Future<void> _setTheme(ThemeMode mode) async {
@@ -43,6 +55,14 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
         ThemeMode.dark => 'dark',
         _ => 'system',
       },
+    );
+  }
+
+  Future<void> _setDisplayMode(PlatformDisplayMode mode) async {
+    setState(() => _displayMode = mode);
+    await (await SharedPreferences.getInstance()).setString(
+      'platform_display_mode',
+      mode.name,
     );
   }
 
@@ -67,7 +87,12 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
       ),
       scaffoldBackgroundColor: const Color(0xFF141414),
     ),
-    home: SearchHomePage(themeMode: _themeMode, onThemeChanged: _setTheme),
+    home: SearchHomePage(
+      themeMode: _themeMode,
+      displayMode: _displayMode,
+      onThemeChanged: _setTheme,
+      onDisplayModeChanged: _setDisplayMode,
+    ),
   );
 }
 
@@ -176,10 +201,14 @@ class SearchHomePage extends StatefulWidget {
   const SearchHomePage({
     super.key,
     required this.themeMode,
+    required this.displayMode,
     required this.onThemeChanged,
+    required this.onDisplayModeChanged,
   });
   final ThemeMode themeMode;
+  final PlatformDisplayMode displayMode;
   final ValueChanged<ThemeMode> onThemeChanged;
+  final ValueChanged<PlatformDisplayMode> onDisplayModeChanged;
   @override
   State<SearchHomePage> createState() => _SearchHomePageState();
 }
@@ -410,7 +439,9 @@ class _SearchHomePageState extends State<SearchHomePage> {
         builder: (_) => SettingsPage(
           platforms: _configuredPlatforms,
           themeMode: widget.themeMode,
+          displayMode: widget.displayMode,
           onThemeChanged: widget.onThemeChanged,
+          onDisplayModeChanged: widget.onDisplayModeChanged,
         ),
       ),
     );
@@ -457,6 +488,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
                       : _PlatformGrid(
                           keyword: _keyword,
                           platforms: _platforms,
+                          displayMode: widget.displayMode,
                           onSelected: _open,
                         ),
                 ),
@@ -541,11 +573,15 @@ class SettingsPage extends StatefulWidget {
     super.key,
     required this.platforms,
     required this.themeMode,
+    required this.displayMode,
     required this.onThemeChanged,
+    required this.onDisplayModeChanged,
   });
   final List<SearchPlatform> platforms;
   final ThemeMode themeMode;
+  final PlatformDisplayMode displayMode;
   final ValueChanged<ThemeMode> onThemeChanged;
+  final ValueChanged<PlatformDisplayMode> onDisplayModeChanged;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
@@ -553,6 +589,7 @@ class SettingsPage extends StatefulWidget {
 class _SettingsPageState extends State<SettingsPage> {
   late List<SearchPlatform> _platforms = [...widget.platforms];
   late ThemeMode _selectedTheme = widget.themeMode;
+  late PlatformDisplayMode _selectedDisplayMode = widget.displayMode;
 
   Future<void> _openSearchConfig() async {
     final result = await Navigator.of(context).push<List<SearchPlatform>>(
@@ -561,6 +598,18 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
     if (result != null) setState(() => _platforms = result);
+  }
+
+  Future<void> _selectDisplayMode() async {
+    final selected = await showModalBottomSheet<PlatformDisplayMode>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _DisplayModeSheet(selected: _selectedDisplayMode),
+    );
+    if (selected != null) {
+      setState(() => _selectedDisplayMode = selected);
+      widget.onDisplayModeChanged(selected);
+    }
   }
 
   @override
@@ -584,35 +633,55 @@ class _SettingsPageState extends State<SettingsPage> {
           style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
         ),
         const SizedBox(height: 10),
-        SegmentedButton<ThemeMode>(
-          segments: const [
-            ButtonSegment(
-              value: ThemeMode.system,
-              icon: Icon(Icons.brightness_auto_outlined),
-              label: _ThemeSegmentLabel('跟随系统'),
+        Card(
+          elevation: 0,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: SegmentedButton<ThemeMode>(
+              segments: const [
+                ButtonSegment(
+                  value: ThemeMode.system,
+                  icon: Icon(Icons.brightness_auto_outlined),
+                  label: _ThemeSegmentLabel('跟随系统'),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.light,
+                  icon: Icon(Icons.light_mode_outlined),
+                  label: _ThemeSegmentLabel('浅色'),
+                ),
+                ButtonSegment(
+                  value: ThemeMode.dark,
+                  icon: Icon(Icons.dark_mode_outlined),
+                  label: _ThemeSegmentLabel('深色'),
+                ),
+              ],
+              selected: {_selectedTheme},
+              onSelectionChanged: (value) {
+                final mode = value.first;
+                setState(() => _selectedTheme = mode);
+                widget.onThemeChanged(mode);
+              },
             ),
-            ButtonSegment(
-              value: ThemeMode.light,
-              icon: Icon(Icons.light_mode_outlined),
-              label: _ThemeSegmentLabel('浅色'),
-            ),
-            ButtonSegment(
-              value: ThemeMode.dark,
-              icon: Icon(Icons.dark_mode_outlined),
-              label: _ThemeSegmentLabel('深色'),
-            ),
-          ],
-          selected: {_selectedTheme},
-          onSelectionChanged: (value) {
-            final mode = value.first;
-            setState(() => _selectedTheme = mode);
-            widget.onThemeChanged(mode);
-          },
+          ),
         ),
         const SizedBox(height: 28),
         const Text(
           '搜索',
           style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
+        ),
+        const SizedBox(height: 10),
+        Card(
+          elevation: 0,
+          child: ListTile(
+            leading: const Icon(Icons.grid_view_rounded),
+            title: const Text(
+              '平台展示方式',
+              style: TextStyle(fontWeight: FontWeight.w700),
+            ),
+            subtitle: Text(_selectedDisplayMode.label),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _selectDisplayMode,
+          ),
         ),
         const SizedBox(height: 10),
         Card(
@@ -720,6 +789,160 @@ class _ThemeSegmentLabel extends StatelessWidget {
       style: const TextStyle(fontSize: 12),
     ),
   );
+}
+
+extension on PlatformDisplayMode {
+  String get label => switch (this) {
+    PlatformDisplayMode.cards => '卡片网格（默认）',
+    PlatformDisplayMode.compact => '紧凑网格',
+    PlatformDisplayMode.list => '列表',
+  };
+}
+
+class _DisplayModeSheet extends StatelessWidget {
+  const _DisplayModeSheet({required this.selected});
+  final PlatformDisplayMode selected;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.fromLTRB(24, 12, 24, 30),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surface,
+      borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    child: SafeArea(
+      top: false,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Theme.of(context).colorScheme.outlineVariant,
+                borderRadius: BorderRadius.circular(4),
+              ),
+            ),
+          ),
+          const SizedBox(height: 22),
+          const Text(
+            '平台展示方式',
+            style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '选择输入关键词后平台的呈现方式',
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: PlatformDisplayMode.values
+                .map(
+                  (mode) => Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        right: mode == PlatformDisplayMode.list ? 0 : 10,
+                      ),
+                      child: _ModePreview(
+                        mode: mode,
+                        selected: selected == mode,
+                      ),
+                    ),
+                  ),
+                )
+                .toList(),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class _ModePreview extends StatelessWidget {
+  const _ModePreview({required this.mode, required this.selected});
+  final PlatformDisplayMode mode;
+  final bool selected;
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: () => Navigator.pop(context, mode),
+      child: Container(
+        height: 142,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHighest.withValues(alpha: .45),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: selected ? colors.onSurface : colors.outlineVariant,
+            width: selected ? 3 : 1,
+          ),
+        ),
+        child: Column(
+          children: [
+            Expanded(child: _ModeSketch(mode: mode)),
+            const SizedBox(height: 8),
+            Text(
+              mode == PlatformDisplayMode.cards
+                  ? '卡片'
+                  : mode == PlatformDisplayMode.compact
+                  ? '紧凑'
+                  : '列表',
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+              maxLines: 1,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ModeSketch extends StatelessWidget {
+  const _ModeSketch({required this.mode});
+  final PlatformDisplayMode mode;
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.outlineVariant;
+    if (mode == PlatformDisplayMode.list) {
+      return Column(
+        children: List.generate(
+          3,
+          (_) => Padding(
+            padding: const EdgeInsets.only(bottom: 5),
+            child: Container(
+              height: 18,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(7),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    final count = mode == PlatformDisplayMode.cards ? 4 : 6;
+    return GridView.builder(
+      physics: const NeverScrollableScrollPhysics(),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: mode == PlatformDisplayMode.cards ? 2 : 3,
+        crossAxisSpacing: 4,
+        mainAxisSpacing: 4,
+      ),
+      itemCount: count,
+      itemBuilder: (_, _) => Container(
+        decoration: BoxDecoration(
+          color: color,
+          borderRadius: BorderRadius.circular(6),
+        ),
+      ),
+    );
+  }
 }
 
 class _AddPlatformSheet extends StatefulWidget {
@@ -855,10 +1078,12 @@ class _PlatformGrid extends StatelessWidget {
   const _PlatformGrid({
     required this.keyword,
     required this.platforms,
+    required this.displayMode,
     required this.onSelected,
   });
   final String keyword;
   final List<SearchPlatform> platforms;
+  final PlatformDisplayMode displayMode;
   final ValueChanged<SearchPlatform> onSelected;
   @override
   Widget build(BuildContext context) {
@@ -880,49 +1105,118 @@ class _PlatformGrid extends StatelessWidget {
           style: TextStyle(color: colors.onSurfaceVariant, fontSize: 15),
         ),
         const SizedBox(height: 28),
-        GridView.builder(
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
-          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 4,
-            mainAxisSpacing: 16,
-            crossAxisSpacing: 12,
-            childAspectRatio: 0.92,
-          ),
-          itemCount: platforms.length,
-          itemBuilder: (context, index) {
-            final p = platforms[index];
-            return InkWell(
-              borderRadius: BorderRadius.circular(20),
-              onTap: () => onSelected(p),
-              child: Ink(
-                decoration: BoxDecoration(
-                  color: colors.surface.withValues(alpha: 0.60),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: colors.outlineVariant.withValues(alpha: 0.45),
+        MediaQuery.withNoTextScaling(
+          child: displayMode == PlatformDisplayMode.list
+              ? ListView.separated(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: platforms.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (_, index) => _PlatformListChoice(
+                    platform: platforms[index],
+                    onTap: () => onSelected(platforms[index]),
+                  ),
+                )
+              : GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: displayMode == PlatformDisplayMode.cards
+                        ? 4
+                        : 5,
+                    mainAxisSpacing: displayMode == PlatformDisplayMode.cards
+                        ? 12
+                        : 10,
+                    crossAxisSpacing: displayMode == PlatformDisplayMode.cards
+                        ? 10
+                        : 8,
+                    childAspectRatio: displayMode == PlatformDisplayMode.cards
+                        ? .84
+                        : .78,
+                  ),
+                  itemCount: platforms.length,
+                  itemBuilder: (_, index) => _PlatformGridChoice(
+                    platform: platforms[index],
+                    compact: displayMode == PlatformDisplayMode.compact,
+                    onTap: () => onSelected(platforms[index]),
                   ),
                 ),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _AppIcon(platform: p, size: 54),
-                    const SizedBox(height: 8),
-                    Text(
-                      p.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          },
         ),
       ],
     );
   }
+}
+
+class _PlatformGridChoice extends StatelessWidget {
+  const _PlatformGridChoice({
+    required this.platform,
+    required this.compact,
+    required this.onTap,
+  });
+  final SearchPlatform platform;
+  final bool compact;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return InkWell(
+      borderRadius: BorderRadius.circular(compact ? 18 : 20),
+      onTap: onTap,
+      child: Ink(
+        decoration: BoxDecoration(
+          color: colors.surface.withValues(alpha: .65),
+          borderRadius: BorderRadius.circular(compact ? 18 : 20),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: .45),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              _AppIcon(platform: platform, size: compact ? 42 : 48),
+              const SizedBox(height: 6),
+              SizedBox(
+                height: 18,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    platform.name,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlatformListChoice extends StatelessWidget {
+  const _PlatformListChoice({required this.platform, required this.onTap});
+  final SearchPlatform platform;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Card(
+    elevation: 0,
+    child: ListTile(
+      leading: _AppIcon(platform: platform, size: 42),
+      title: Text(
+        platform.name,
+        style: const TextStyle(fontWeight: FontWeight.w700),
+      ),
+      trailing: const Icon(Icons.arrow_forward_rounded),
+      onTap: onTap,
+    ),
+  );
 }
 
 class _PlatformTile extends StatelessWidget {

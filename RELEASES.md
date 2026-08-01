@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v1.7.0 | `releases/Seekly-v1.7.0-展示方式与设置重构版.apk` | Fixes oversized platform cards and adds card-grid, compact-grid, and list display modes with a redesigned settings UI. |
 | v1.6.0 | `releases/Seekly-v1.6.0-搜索配置管理版.apk` | Adds a unified Search Configuration page: all platforms can now be added, edited, deleted, and reordered. |
 | v1.5.2 | `releases/Seekly-v1.5.2-主题单行修复版.apk` | Ensures every theme option stays on one line on narrow screens. |
 | v1.5.1 | `releases/Seekly-v1.5.1-主题与图标修复版.apk` | Adds system/light/dark theme selection and refines native app icon presentation. |
