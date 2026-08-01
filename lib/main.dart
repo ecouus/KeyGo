@@ -590,6 +590,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
       _aiAnswer = '';
       _aiError = null;
     });
+    _controller.clear();
     var completed = false;
     try {
       await for (final token in AiClient.streamAnswer(
@@ -648,23 +649,6 @@ class _SearchHomePageState extends State<SearchHomePage> {
           context,
         ).showSnackBar(const SnackBar(content: Text('打开链接失败')));
       }
-    }
-  }
-
-  Future<void> _continueAiQuestion() async {
-    _controller.clear();
-    FocusScope.of(context).requestFocus(_focusNode);
-    await Future<void>.delayed(const Duration(milliseconds: 160));
-    if (!mounted) return;
-    _focusNode.requestFocus();
-    await SystemChannels.textInput.invokeMethod<void>('TextInput.show');
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-    if (!mounted) return;
-    await _channel.invokeMethod<void>('showKeyboard');
-    if (mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('请输入追问内容，按键盘回车发送')));
     }
   }
 
@@ -973,7 +957,6 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         error: _aiError,
                         isLoading: _aiLoading,
                         webMode: _aiSettings.webMode,
-                        onContinue: _continueAiQuestion,
                         onCopy: () =>
                             Clipboard.setData(ClipboardData(text: _aiAnswer)),
                         onOpenSource: _openAiSource,
@@ -2702,7 +2685,6 @@ class _AiAnswerPanel extends StatelessWidget {
     required this.error,
     required this.isLoading,
     required this.webMode,
-    required this.onContinue,
     required this.onCopy,
     required this.onOpenSource,
     required this.onOpenLink,
@@ -2712,7 +2694,6 @@ class _AiAnswerPanel extends StatelessWidget {
   final String? error;
   final bool isLoading;
   final AiWebMode webMode;
-  final VoidCallback onContinue;
   final VoidCallback onCopy;
   final VoidCallback onOpenSource;
   final ValueChanged<String> onOpenLink;
@@ -2810,15 +2791,6 @@ class _AiAnswerPanel extends StatelessWidget {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    FilledButton.icon(
-                      onPressed: onContinue,
-                      icon: const Icon(LucideIcons.messageCircle, size: 16),
-                      label: const Text('继续追问'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF2563EB),
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
                     FilledButton.icon(
                       onPressed: onCopy,
                       icon: const Icon(LucideIcons.copy, size: 16),
