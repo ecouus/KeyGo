@@ -3,6 +3,8 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:http/http.dart' as http;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shadcn_ui/shadcn_ui.dart' hide LucideIcons;
@@ -10,6 +12,194 @@ import 'package:shadcn_ui/shadcn_ui.dart' hide LucideIcons;
 void main() => runApp(const SearchLauncherApp());
 
 enum PlatformDisplayMode { compact, list }
+
+enum AiWebMode { nativeWeb, backendSearch, modelOnly }
+
+class AiSettings {
+  const AiSettings({
+    required this.enabled,
+    required this.apiUrl,
+    required this.model,
+    required this.webMode,
+    required this.systemPrompt,
+  });
+
+  static const defaults = AiSettings(
+    enabled: false,
+    apiUrl: 'https://api.openai.com/v1',
+    model: '',
+    webMode: AiWebMode.modelOnly,
+    systemPrompt: _defaultAiPrompt,
+  );
+
+  final bool enabled;
+  final String apiUrl;
+  final String model;
+  final AiWebMode webMode;
+  final String systemPrompt;
+
+  AiSettings copyWith({
+    bool? enabled,
+    String? apiUrl,
+    String? model,
+    AiWebMode? webMode,
+    String? systemPrompt,
+  }) => AiSettings(
+    enabled: enabled ?? this.enabled,
+    apiUrl: apiUrl ?? this.apiUrl,
+    model: model ?? this.model,
+    webMode: webMode ?? this.webMode,
+    systemPrompt: systemPrompt ?? this.systemPrompt,
+  );
+}
+
+const _defaultAiPrompt = '''你是 KeyGo 的 AI 搜索助手。
+
+先理解用户的真实意图，再给出简洁、清晰的结论。优先采用官方网站、原始文档和可信来源；不确定的信息必须明确说明，不要猜测。
+
+如果当前模型或接口不具备联网能力，必须明确告诉用户“当前回答未进行实时网页搜索”。不要伪造来源、链接、引用或搜索过程。使用与用户相同的语言回答。''';
+
+class AiSettingsStore {
+  static const _keyName = 'ai_api_key';
+  static const _enabledKey = 'ai_enabled';
+  static const _urlKey = 'ai_api_url';
+  static const _modelKey = 'ai_model';
+  static const _webModeKey = 'ai_web_mode';
+  static const _promptKey = 'ai_system_prompt';
+  static const _secureStorage = FlutterSecureStorage();
+
+  static Future<(AiSettings, String)> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final key = await _secureStorage.read(key: _keyName) ?? '';
+    final mode = AiWebMode.values.firstWhere(
+      (item) => item.name == prefs.getString(_webModeKey),
+      orElse: () => AiWebMode.modelOnly,
+    );
+    return (
+      AiSettings(
+        enabled: prefs.getBool(_enabledKey) ?? false,
+        apiUrl: prefs.getString(_urlKey) ?? AiSettings.defaults.apiUrl,
+        model: prefs.getString(_modelKey) ?? '',
+        webMode: mode,
+        systemPrompt: prefs.getString(_promptKey) ?? _defaultAiPrompt,
+      ),
+      key,
+    );
+  }
+
+  static Future<void> save(AiSettings settings, String apiKey) async {
+    final prefs = await SharedPreferences.getInstance();
+    await Future.wait([
+      prefs.setBool(_enabledKey, settings.enabled),
+      prefs.setString(_urlKey, settings.apiUrl),
+      prefs.setString(_modelKey, settings.model),
+      prefs.setString(_webModeKey, settings.webMode.name),
+      prefs.setString(_promptKey, settings.systemPrompt),
+      _secureStorage.write(key: _keyName, value: apiKey),
+    ]);
+  }
+
+  static Future<void> deleteKey() => _secureStorage.delete(key: _keyName);
+}
+
+class AiClient {
+  static String _endpoint(String apiUrl) {
+    final normalized = apiUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+    if (normalized.endsWith('/chat/completions')) return normalized;
+    return normalized.endsWith('/v1')
+        ? '$normalized/chat/completions'
+        : '$normalized/v1/chat/completions';
+  }
+
+  static List<Map<String, String>> _messages(
+    AiSettings settings,
+    String question,
+  ) {
+    final now = DateTime.now().toIso8601String().split('T').first;
+    final modeNote = switch (settings.webMode) {
+      AiWebMode.nativeWeb => '联网状态：请求服务端的模型原生联网能力；若服务端未实际联网，必须如实说明。',
+      AiWebMode.backendSearch => '联网状态：请求服务端自身提供的联网搜索能力；若未返回实时来源，必须如实说明。',
+      AiWebMode.modelOnly => '联网状态：未启用实时网页搜索。',
+    };
+    return [
+      {
+        'role': 'system',
+        'content': '${settings.systemPrompt}\n\n当前日期：$now\n$modeNote',
+      },
+      {'role': 'user', 'content': question},
+    ];
+  }
+
+  static Future<void> test(AiSettings settings, String key) async {
+    final response = await http
+        .post(
+          Uri.parse(_endpoint(settings.apiUrl)),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $key',
+          },
+          body: jsonEncode({
+            'model': settings.model,
+            'messages': _messages(settings, 'Reply with OK.'),
+            'max_tokens': 8,
+          }),
+        )
+        .timeout(const Duration(seconds: 20));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw StateError('服务返回 HTTP ${response.statusCode}');
+    }
+  }
+
+  static Stream<String> streamAnswer(
+    AiSettings settings,
+    String key,
+    String question,
+  ) async* {
+    final client = http.Client();
+    try {
+      final request =
+          http.Request('POST', Uri.parse(_endpoint(settings.apiUrl)))
+            ..headers.addAll({
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $key',
+              'Accept': 'text/event-stream',
+            })
+            ..body = jsonEncode({
+              'model': settings.model,
+              'messages': _messages(settings, question),
+              'stream': true,
+            });
+      final response = await client
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw StateError('服务返回 HTTP ${response.statusCode}');
+      }
+      await for (final line
+          in response.stream
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())) {
+        if (!line.startsWith('data:')) continue;
+        final data = line.substring(5).trim();
+        if (data == '[DONE]') break;
+        try {
+          final json = jsonDecode(data) as Map<String, dynamic>;
+          final choices = json['choices'] as List?;
+          final delta = choices?.isEmpty ?? true
+              ? null
+              : (choices!.first as Map<String, dynamic>)['delta']
+                    as Map<String, dynamic>?;
+          final content = delta?['content'];
+          if (content is String && content.isNotEmpty) yield content;
+        } catch (_) {
+          // Ignore non-content SSE events without exposing configuration data.
+        }
+      }
+    } finally {
+      client.close();
+    }
+  }
+}
 
 class SearchLauncherApp extends StatefulWidget {
   const SearchLauncherApp({super.key});
@@ -297,6 +487,12 @@ class _SearchHomePageState extends State<SearchHomePage> {
   List<String> _history = [];
   List<SearchPlatform> _configuredPlatforms = [..._defaultPlatforms];
   bool _opening = false;
+  bool _aiMode = false;
+  AiSettings _aiSettings = AiSettings.defaults;
+  String _aiKey = '';
+  String _aiAnswer = '';
+  String? _aiError;
+  bool _aiLoading = false;
 
   List<SearchPlatform> get _platforms =>
       _configuredPlatforms.where((platform) => platform.isEnabled).toList();
@@ -305,11 +501,65 @@ class _SearchHomePageState extends State<SearchHomePage> {
   void initState() {
     super.initState();
     _loadLocalData();
+    _loadAiSettings();
     _requestFocusAndKeyboard();
     _controller.addListener(() {
       final value = _controller.text.trim();
       if (value != _keyword) setState(() => _keyword = value);
     });
+  }
+
+  Future<void> _loadAiSettings() async {
+    final (settings, key) = await AiSettingsStore.load();
+    if (mounted) {
+      setState(() {
+        _aiSettings = settings;
+        _aiKey = key;
+      });
+    }
+  }
+
+  Future<void> _runAiSearch() async {
+    final question = _controller.text.trim();
+    if (question.isEmpty || _aiLoading) return;
+    if (!_aiSettings.enabled ||
+        _aiSettings.model.trim().isEmpty ||
+        _aiKey.isEmpty) {
+      setState(() {
+        _aiError = '请先在“设置 → AI 搜索”中启用并完成 API 配置。';
+        _aiAnswer = '';
+      });
+      return;
+    }
+    await _saveSearch(question);
+    if (!mounted) return;
+    setState(() {
+      _aiLoading = true;
+      _aiAnswer = '';
+      _aiError = null;
+    });
+    try {
+      await for (final token in AiClient.streamAnswer(
+        _aiSettings,
+        _aiKey,
+        question,
+      )) {
+        if (!mounted) return;
+        setState(() => _aiAnswer += token);
+      }
+    } catch (error) {
+      if (mounted) setState(() => _aiError = 'AI 请求失败：$error');
+    } finally {
+      if (mounted) setState(() => _aiLoading = false);
+    }
+  }
+
+  Future<void> _openAiSource() async {
+    final match = RegExp(r'https?://[^\s)\]，]+').firstMatch(_aiAnswer);
+    if (match == null) return;
+    try {
+      await _channel.invokeMethod<bool>('openUri', {'uri': match.group(0)});
+    } catch (_) {}
   }
 
   @override
@@ -533,6 +783,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
       setState(() => _configuredPlatforms = updated);
       await _persistPlatforms();
     }
+    await _loadAiSettings();
   }
 
   @override
@@ -562,7 +813,11 @@ class _SearchHomePageState extends State<SearchHomePage> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        _keyword.isEmpty ? '专注于搜索' : '搜索 “$_keyword”',
+                        _aiMode
+                            ? 'AI 搜索'
+                            : _keyword.isEmpty
+                            ? '专注于搜索'
+                            : '搜索 “$_keyword”',
                         style: TextStyle(
                           fontSize: 12,
                           color: colors.onSurfaceVariant,
@@ -588,7 +843,18 @@ class _SearchHomePageState extends State<SearchHomePage> {
                 ],
               ),
               Expanded(
-                child: _keyword.isEmpty
+                child: _aiMode
+                    ? _AiAnswerPanel(
+                        answer: _aiAnswer,
+                        error: _aiError,
+                        isLoading: _aiLoading,
+                        webMode: _aiSettings.webMode,
+                        onContinue: () => _focusNode.requestFocus(),
+                        onCopy: () =>
+                            Clipboard.setData(ClipboardData(text: _aiAnswer)),
+                        onOpenSource: _openAiSource,
+                      )
+                    : _keyword.isEmpty
                     ? const _EmptyState()
                     : _PlatformGrid(
                         keyword: _keyword,
@@ -623,6 +889,9 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         cursorHeight: 22,
                         cursorWidth: 1.5,
                         textInputAction: TextInputAction.search,
+                        onSubmitted: (_) {
+                          if (_aiMode) _runAiSearch();
+                        },
                         decoration: ShadDecoration.none,
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         inputPadding: EdgeInsets.zero,
@@ -640,7 +909,34 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: 6),
+                    Container(
+                      width: 42,
+                      height: 42,
+                      decoration: BoxDecoration(
+                        color: _aiMode
+                            ? colors.onSurface
+                            : colors.surfaceContainerHighest,
+                        shape: BoxShape.circle,
+                      ),
+                      child: IconButton(
+                        tooltip: _aiMode ? '退出 AI 搜索' : 'AI 搜索',
+                        onPressed: () => setState(() {
+                          _aiMode = !_aiMode;
+                          _aiError = null;
+                          _aiAnswer = '';
+                        }),
+                        icon: Text(
+                          'AI',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: _aiMode ? colors.surface : colors.onSurface,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
                     Container(
                       width: 42,
                       height: 42,
@@ -709,6 +1005,10 @@ class _SettingsPageState extends State<SettingsPage> {
     );
     if (result != null) setState(() => _platforms = result);
   }
+
+  Future<void> _openAiSettings() => Navigator.of(
+    context,
+  ).push(MaterialPageRoute(builder: (_) => const AiSettingsPage()));
 
   Future<void> _selectDisplayMode() async {
     final selected = await showModalBottomSheet<PlatformDisplayMode>(
@@ -826,6 +1126,24 @@ class _SettingsPageState extends State<SettingsPage> {
                   onTap: _openSearchConfig,
                 ),
               ],
+            ),
+          ),
+          const SizedBox(height: 25),
+          const Text(
+            'AI',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF8A8A8F),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _SettingsCard(
+            child: _SettingsRow(
+              icon: LucideIcons.sparkles,
+              title: 'AI 搜索',
+              subtitle: '配置 API、模型与联网方式',
+              onTap: _openAiSettings,
             ),
           ),
           const SizedBox(height: 25),
@@ -1802,4 +2120,454 @@ class _AppIconState extends State<_AppIcon> {
             ),
           ),
   );
+}
+
+class AiSettingsPage extends StatefulWidget {
+  const AiSettingsPage({super.key});
+
+  @override
+  State<AiSettingsPage> createState() => _AiSettingsPageState();
+}
+
+class _AiSettingsPageState extends State<AiSettingsPage> {
+  AiSettings _settings = AiSettings.defaults;
+  final _url = TextEditingController();
+  final _key = TextEditingController();
+  final _model = TextEditingController();
+  final _prompt = TextEditingController();
+  bool _loading = true;
+  bool _testing = false;
+  bool _keyVisible = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final (settings, key) = await AiSettingsStore.load();
+    if (!mounted) return;
+    setState(() {
+      _settings = settings;
+      _url.text = settings.apiUrl;
+      _key.text = key;
+      _model.text = settings.model;
+      _prompt.text = settings.systemPrompt;
+      _loading = false;
+    });
+  }
+
+  AiSettings get _draft => _settings.copyWith(
+    apiUrl: _url.text.trim(),
+    model: _model.text.trim(),
+    systemPrompt: _prompt.text.trim(),
+  );
+
+  Future<void> _save({bool close = false}) async {
+    await AiSettingsStore.save(_draft, _key.text.trim());
+    if (!mounted) return;
+    if (close) {
+      Navigator.pop(context);
+      return;
+    }
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('AI 配置已保存')));
+  }
+
+  Future<void> _deleteKey() async {
+    await AiSettingsStore.deleteKey();
+    _key.clear();
+    if (mounted) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('API Key 已从本机安全存储中删除')));
+    }
+  }
+
+  Future<void> _test() async {
+    final settings = _draft;
+    if (settings.apiUrl.isEmpty ||
+        settings.model.isEmpty ||
+        _key.text.trim().isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('请填写 API URL、API Key 与模型名称')),
+      );
+      return;
+    }
+    setState(() => _testing = true);
+    try {
+      await AiClient.test(settings, _key.text.trim());
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('连接成功：接口与模型可用')));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('连接失败：$error')));
+      }
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _url.dispose();
+    _key.dispose();
+    _model.dispose();
+    _prompt.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Theme.of(context).colorScheme.surface,
+    appBar: AppBar(
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      surfaceTintColor: Colors.transparent,
+      title: const Text('AI 搜索', style: TextStyle(fontWeight: FontWeight.w800)),
+    ),
+    body: _loading
+        ? const Center(child: CircularProgressIndicator())
+        : ListView(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+            children: [
+              _SettingsCard(
+                child: SwitchListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+                  value: _settings.enabled,
+                  activeTrackColor: const Color(0xFF22C55E),
+                  title: const Text(
+                    '启用 AI 搜索',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text(
+                    '在首页搜索框中使用 AI 按钮',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  onChanged: (value) => setState(
+                    () => _settings = _settings.copyWith(enabled: value),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 25),
+              const Text(
+                '接口配置',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF8A8A8F),
+                ),
+              ),
+              const SizedBox(height: 8),
+              _SettingsCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    children: [
+                      const Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'API 类型',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 11,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerHighest,
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: const Text(
+                          'OpenAI 兼容 · Chat Completions',
+                          style: TextStyle(fontSize: 13),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      _AiField(
+                        controller: _url,
+                        label: 'API URL',
+                        hint: 'https://api.openai.com/v1',
+                        keyboardType: TextInputType.url,
+                      ),
+                      const SizedBox(height: 12),
+                      _AiField(
+                        controller: _key,
+                        label: 'API Key',
+                        hint: '仅保存在本机 Android Keystore',
+                        obscure: !_keyVisible,
+                        trailing: IconButton(
+                          icon: Icon(
+                            _keyVisible ? LucideIcons.eyeOff : LucideIcons.eye,
+                            size: 18,
+                          ),
+                          onPressed: () =>
+                              setState(() => _keyVisible = !_keyVisible),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      _AiField(
+                        controller: _model,
+                        label: '模型名称',
+                        hint: '例如：gpt-4.1-mini',
+                      ),
+                      const SizedBox(height: 8),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: _deleteKey,
+                          child: const Text('删除 Key'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 25),
+              const Text(
+                '联网搜索方式',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF8A8A8F),
+                ),
+              ),
+              const SizedBox(height: 8),
+              _SettingsCard(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: DropdownButtonHideUnderline(
+                    child: DropdownButton<AiWebMode>(
+                      isExpanded: true,
+                      value: _settings.webMode,
+                      items: const [
+                        DropdownMenuItem(
+                          value: AiWebMode.nativeWeb,
+                          child: Text('模型原生联网（由服务端决定）'),
+                        ),
+                        DropdownMenuItem(
+                          value: AiWebMode.backendSearch,
+                          child: Text('后端自带搜索（由服务端决定）'),
+                        ),
+                        DropdownMenuItem(
+                          value: AiWebMode.modelOnly,
+                          child: Text('仅模型回答（不联网）'),
+                        ),
+                      ],
+                      onChanged: (mode) {
+                        if (mode != null) {
+                          setState(
+                            () => _settings = _settings.copyWith(webMode: mode),
+                          );
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 25),
+              const Text(
+                '系统提示词',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF8A8A8F),
+                ),
+              ),
+              const SizedBox(height: 8),
+              _SettingsCard(
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: TextField(
+                    controller: _prompt,
+                    maxLines: 9,
+                    minLines: 6,
+                    decoration: const InputDecoration(
+                      border: InputBorder.none,
+                      isDense: true,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: _testing ? null : _test,
+                      child: Text(_testing ? '测试中…' : '测试连接'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: () => _save(close: true),
+                      child: const Text('保存配置'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'API Key 不会写入日志或 SharedPreferences；请求会直接发送到你配置的 API 服务。',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+  );
+}
+
+class _AiField extends StatelessWidget {
+  const _AiField({
+    required this.controller,
+    required this.label,
+    required this.hint,
+    this.obscure = false,
+    this.trailing,
+    this.keyboardType,
+  });
+  final TextEditingController controller;
+  final String label;
+  final String hint;
+  final bool obscure;
+  final Widget? trailing;
+  final TextInputType? keyboardType;
+
+  @override
+  Widget build(BuildContext context) => TextField(
+    controller: controller,
+    obscureText: obscure,
+    keyboardType: keyboardType,
+    decoration: InputDecoration(
+      labelText: label,
+      hintText: hint,
+      suffixIcon: trailing,
+    ),
+  );
+}
+
+class _AiAnswerPanel extends StatelessWidget {
+  const _AiAnswerPanel({
+    required this.answer,
+    required this.error,
+    required this.isLoading,
+    required this.webMode,
+    required this.onContinue,
+    required this.onCopy,
+    required this.onOpenSource,
+  });
+  final String answer;
+  final String? error;
+  final bool isLoading;
+  final AiWebMode webMode;
+  final VoidCallback onContinue;
+  final VoidCallback onCopy;
+  final VoidCallback onOpenSource;
+
+  @override
+  Widget build(BuildContext context) {
+    final status = switch (webMode) {
+      AiWebMode.nativeWeb => '联网能力由 API 服务端决定',
+      AiWebMode.backendSearch => '搜索能力由 API 服务端决定',
+      AiWebMode.modelOnly => '本次回答未进行实时网页搜索',
+    };
+    if (answer.isEmpty && error == null && !isLoading) {
+      return Center(
+        child: Text(
+          '输入问题后按搜索键开始 AI 搜索',
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(0, 24, 0, 18),
+      child: _SettingsCard(
+        child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(LucideIcons.sparkles, size: 18),
+                  const SizedBox(width: 8),
+                  const Text(
+                    'AI 回答',
+                    style: TextStyle(fontWeight: FontWeight.w800),
+                  ),
+                  const Spacer(),
+                  if (isLoading)
+                    const SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                status,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const Divider(height: 24),
+              if (error != null)
+                Text(error!, style: const TextStyle(color: Color(0xFFD14343)))
+              else
+                SelectableText(
+                  answer.isEmpty ? '正在生成…' : answer,
+                  style: const TextStyle(fontSize: 15, height: 1.6),
+                ),
+              if (answer.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: onContinue,
+                      icon: const Icon(LucideIcons.messageCircle, size: 16),
+                      label: const Text('继续追问'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: onCopy,
+                      icon: const Icon(LucideIcons.copy, size: 16),
+                      label: const Text('复制回答'),
+                    ),
+                    OutlinedButton.icon(
+                      onPressed: onOpenSource,
+                      icon: const Icon(LucideIcons.externalLink, size: 16),
+                      label: const Text('浏览来源'),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }

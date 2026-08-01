@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v2.0.0 | `releases/KeyGo-v2.0.0-arm64-v8a.apk` | Adds configurable AI search with streaming OpenAI-compatible responses, Android Keystore API key storage, connection tests, and explicit web-search status. |
 | v1.19.1 | `releases/KeyGo-v1.19.1-arm64-v8a.apk` | Places ChatGPT last and disabled by default; makes platform names single-line and enabled switches green. |
 | v1.19.0 | `releases/KeyGo-v1.19.0-arm64-v8a.apk` | Adds ChatGPT, per-platform enable switches, hidden package IDs, and refined configuration list alignment. |
 | v1.18.0 | `releases/KeyGo-v1.18.0-arm64-v8a.apk` | Adds an “Other” section in Settings with links to the KeyGo GitHub project and author email. |
