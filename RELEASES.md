@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v1.17.1 | `releases/KeyGo-v1.17.1-移除卡片模式版.apk` | Removes the card-grid display option; only compact grid and action list remain. |
 | v1.17.0 | `releases/KeyGo-v1.17.0-平台卡片排序版.apk` | Moves “Add platform” into a matching final list card and adds visible drag handles for ordering platforms. |
 | v1.16.1 | `releases/KeyGo-v1.16.1-深色模式修复版.apk` | Restores real dark-mode surfaces, borders, text, sheets, and settings while preserving the exact pure-white light mode. |
 | v1.16.0 | `releases/KeyGo-v1.16.0-命令面板重构版.apk` | Rebuilds the home screen as a command-style search interface, with visible theme pills and action-list affordances. |

@@ -9,7 +9,7 @@ import 'package:shadcn_ui/shadcn_ui.dart' hide LucideIcons;
 
 void main() => runApp(const SearchLauncherApp());
 
-enum PlatformDisplayMode { cards, compact, list }
+enum PlatformDisplayMode { compact, list }
 
 class SearchLauncherApp extends StatefulWidget {
   const SearchLauncherApp({super.key});
@@ -1029,7 +1029,6 @@ class _SettingsRow extends StatelessWidget {
 
 extension on PlatformDisplayMode {
   String get label => switch (this) {
-    PlatformDisplayMode.cards => '卡片网格',
     PlatformDisplayMode.compact => '紧凑网格',
     PlatformDisplayMode.list => '动作列表（默认）',
   };
@@ -1124,11 +1123,7 @@ class _ModePreview extends StatelessWidget {
             Expanded(child: _ModeSketch(mode: mode)),
             const SizedBox(height: 8),
             Text(
-              mode == PlatformDisplayMode.cards
-                  ? '卡片'
-                  : mode == PlatformDisplayMode.compact
-                  ? '紧凑'
-                  : '列表',
+              mode == PlatformDisplayMode.compact ? '紧凑' : '列表',
               style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
               maxLines: 1,
             ),
@@ -1162,15 +1157,14 @@ class _ModeSketch extends StatelessWidget {
         ),
       );
     }
-    final count = mode == PlatformDisplayMode.cards ? 4 : 6;
     return GridView.builder(
       physics: const NeverScrollableScrollPhysics(),
       gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: mode == PlatformDisplayMode.cards ? 2 : 3,
+        crossAxisCount: 3,
         crossAxisSpacing: 4,
         mainAxisSpacing: 4,
       ),
-      itemCount: count,
+      itemCount: 6,
       itemBuilder: (_, _) => Container(
         decoration: BoxDecoration(
           color: color,
@@ -1382,22 +1376,10 @@ class _PlatformGrid extends StatelessWidget {
                             physics: const NeverScrollableScrollPhysics(),
                             gridDelegate:
                                 SliverGridDelegateWithFixedCrossAxisCount(
-                                  crossAxisCount:
-                                      displayMode == PlatformDisplayMode.cards
-                                      ? 4
-                                      : 5,
-                                  mainAxisSpacing:
-                                      displayMode == PlatformDisplayMode.cards
-                                      ? 12
-                                      : 10,
-                                  crossAxisSpacing:
-                                      displayMode == PlatformDisplayMode.cards
-                                      ? 10
-                                      : 8,
-                                  childAspectRatio:
-                                      displayMode == PlatformDisplayMode.cards
-                                      ? .84
-                                      : .78,
+                                  crossAxisCount: 5,
+                                  mainAxisSpacing: 10,
+                                  crossAxisSpacing: 8,
+                                  childAspectRatio: .78,
                                 ),
                             itemCount: platforms.length,
                             itemBuilder: (_, index) => _PlatformGridChoice(
