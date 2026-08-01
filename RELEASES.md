@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v1.16.1 | `releases/KeyGo-v1.16.1-深色模式修复版.apk` | Restores real dark-mode surfaces, borders, text, sheets, and settings while preserving the exact pure-white light mode. |
 | v1.16.0 | `releases/KeyGo-v1.16.0-命令面板重构版.apk` | Rebuilds the home screen as a command-style search interface, with visible theme pills and action-list affordances. |
 | v1.15.0 | `releases/KeyGo-v1.15.0-Shadcn组件版.apk` | Adds shadcn UI input primitives and a unified Lucide icon set for the search and settings experience. |
 | v1.14.0 | `releases/KeyGo-v1.14.0-FlyClash风格版.apk` | Redesigns home, action list, settings, and configuration cards into a clean, compact desktop-style visual language. |

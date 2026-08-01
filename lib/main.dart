@@ -108,11 +108,28 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
     ),
     darkTheme: ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFFB8A6FF),
-        brightness: Brightness.dark,
-      ),
+      colorScheme:
+          ColorScheme.fromSeed(
+            seedColor: const Color(0xFFB8A6FF),
+            brightness: Brightness.dark,
+          ).copyWith(
+            surface: const Color(0xFF161618),
+            surfaceContainerHighest: const Color(0xFF29292D),
+            outlineVariant: const Color(0xFF3A3A40),
+            onSurface: const Color(0xFFF5F5F6),
+            onSurfaceVariant: const Color(0xFFB7B7BE),
+          ),
       scaffoldBackgroundColor: const Color(0xFF141414),
+      canvasColor: const Color(0xFF141414),
+      dialogTheme: const DialogThemeData(backgroundColor: Color(0xFF1B1B1E)),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Color(0xFF1B1B1E),
+        surfaceTintColor: Colors.transparent,
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Color(0xFF141414),
+        surfaceTintColor: Colors.transparent,
+      ),
     ),
     builder: (context, child) => ShadTheme(
       data: ShadThemeData(
@@ -394,8 +411,8 @@ class _SearchHomePageState extends State<SearchHomePage> {
     builder: (sheetContext) => StatefulBuilder(
       builder: (context, setSheetState) => Container(
         padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
-        decoration: const BoxDecoration(
-          color: Color(0xFFF8F8F8),
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
         ),
         child: SafeArea(
@@ -490,7 +507,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: colors.surface,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
@@ -514,9 +531,9 @@ class _SearchHomePageState extends State<SearchHomePage> {
                       const SizedBox(height: 2),
                       Text(
                         _keyword.isEmpty ? '专注于搜索' : '搜索 “$_keyword”',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: Color(0xFF8A8A8F),
+                          color: colors.onSurfaceVariant,
                           fontWeight: FontWeight.w500,
                         ),
                       ),
@@ -525,8 +542,8 @@ class _SearchHomePageState extends State<SearchHomePage> {
                   Container(
                     width: 38,
                     height: 38,
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFF5F5F6),
+                    decoration: BoxDecoration(
+                      color: colors.surfaceContainerHighest,
                       shape: BoxShape.circle,
                     ),
                     child: IconButton(
@@ -552,9 +569,9 @@ class _SearchHomePageState extends State<SearchHomePage> {
                 height: 56,
                 padding: const EdgeInsets.only(right: 6),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: colors.surface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: const Color(0xFFE5E5E7)),
+                  border: Border.all(color: colors.outlineVariant),
                   boxShadow: const [
                     BoxShadow(
                       color: Color(0x12000000),
@@ -577,10 +594,10 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         decoration: ShadDecoration.none,
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         inputPadding: EdgeInsets.zero,
-                        leading: const Icon(
+                        leading: Icon(
                           LucideIcons.search,
                           size: 19,
-                          color: Color(0xFF818187),
+                          color: colors.onSurfaceVariant,
                         ),
                         gap: 10,
                         alignment: Alignment.centerLeft,
@@ -596,7 +613,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
                       width: 42,
                       height: 42,
                       decoration: BoxDecoration(
-                        color: const Color(0xFFF3F3F4),
+                        color: colors.surfaceContainerHighest,
                         shape: BoxShape.circle,
                       ),
                       child: IconButton(
@@ -608,7 +625,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
                           _keyword.isEmpty
                               ? LucideIcons.history
                               : LucideIcons.x,
-                          color: const Color(0xFF303035),
+                          color: colors.onSurface,
                         ),
                       ),
                     ),
@@ -681,9 +698,9 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     },
     child: Scaffold(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       appBar: AppBar(
-        backgroundColor: Colors.white,
+        backgroundColor: Theme.of(context).colorScheme.surface,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 0,
         title: const Text('设置', style: TextStyle(fontWeight: FontWeight.w800)),
@@ -797,9 +814,9 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    backgroundColor: Colors.white,
+    backgroundColor: Theme.of(context).colorScheme.surface,
     appBar: AppBar(
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       surfaceTintColor: Colors.transparent,
       title: const Text('搜索配置', style: TextStyle(fontWeight: FontWeight.w800)),
       actions: [
@@ -828,11 +845,13 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
               return Card(
                 key: ValueKey('${platform.packageName}-$index'),
                 elevation: 0,
-                color: Colors.white,
+                color: Theme.of(context).colorScheme.surface,
                 surfaceTintColor: Colors.transparent,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(18),
-                  side: const BorderSide(color: Color(0xFFEDEDEF)),
+                  side: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
                 ),
                 child: _PlatformTile(
                   platform: platform,
@@ -868,7 +887,9 @@ class _ThemeChoice extends StatelessWidget {
         duration: const Duration(milliseconds: 160),
         height: 42,
         decoration: BoxDecoration(
-          color: selected ? const Color(0xFF1D1D20) : const Color(0xFFF5F5F6),
+          color: selected
+              ? Theme.of(context).colorScheme.onSurface
+              : Theme.of(context).colorScheme.surfaceContainerHighest,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(
@@ -877,7 +898,9 @@ class _ThemeChoice extends StatelessWidget {
             Icon(
               icon,
               size: 16,
-              color: selected ? Colors.white : const Color(0xFF55555A),
+              color: selected
+                  ? Theme.of(context).colorScheme.surface
+                  : Theme.of(context).colorScheme.onSurfaceVariant,
             ),
             const SizedBox(width: 6),
             Text(
@@ -885,7 +908,9 @@ class _ThemeChoice extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: selected ? Colors.white : const Color(0xFF55555A),
+                color: selected
+                    ? Theme.of(context).colorScheme.surface
+                    : Theme.of(context).colorScheme.onSurfaceVariant,
               ),
             ),
           ],
@@ -902,9 +927,9 @@ class _SettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: Theme.of(context).colorScheme.surface,
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: const Color(0xFFE6E6E8)),
+      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     child: child,
   );
@@ -929,23 +954,34 @@ class _SettingsRow extends StatelessWidget {
     leading: Container(
       width: 38,
       height: 38,
-      decoration: const BoxDecoration(
-        color: Color(0xFFF5F5F6),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHighest,
         shape: BoxShape.circle,
       ),
-      child: Icon(icon, size: 20, color: const Color(0xFF26262A)),
+      child: Icon(
+        icon,
+        size: 20,
+        color: Theme.of(context).colorScheme.onSurface,
+      ),
     ),
     title: Text(
       title,
-      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      style: TextStyle(
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        color: Theme.of(context).colorScheme.onSurface,
+      ),
     ),
     subtitle: Text(
       subtitle,
-      style: const TextStyle(fontSize: 12, color: Color(0xFF85858A)),
+      style: TextStyle(
+        fontSize: 12,
+        color: Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
     ),
-    trailing: const Icon(
+    trailing: Icon(
       LucideIcons.chevronRight,
-      color: Color(0xFFB4B4B8),
+      color: Theme.of(context).colorScheme.onSurfaceVariant,
       size: 19,
     ),
     onTap: onTap,
@@ -1157,8 +1193,8 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
     padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
     child: Container(
       padding: const EdgeInsets.fromLTRB(24, 14, 24, 28),
-      decoration: const BoxDecoration(
-        color: Color(0xFFF8F8F8),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
       ),
       child: SafeArea(
@@ -1432,9 +1468,9 @@ class _ActionListPanel extends StatelessWidget {
   Widget build(BuildContext context) => Container(
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
-      color: Colors.white,
+      color: Theme.of(context).colorScheme.surface,
       borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: const Color(0xFFEDEDEF)),
+      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     child: Column(
       children: [
@@ -1454,8 +1490,8 @@ class _ActionListPanel extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         text: TextSpan(
-                          style: const TextStyle(
-                            color: Color(0xFF1D1D1F),
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.onSurface,
                             fontSize: 14,
                           ),
                           children: [
@@ -1478,10 +1514,10 @@ class _ActionListPanel extends StatelessWidget {
                         ),
                       ),
                     ),
-                    const Icon(
+                    Icon(
                       LucideIcons.chevronRight,
                       size: 17,
-                      color: Color(0xFFAAAAB0),
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ],
                 ),
@@ -1489,9 +1525,12 @@ class _ActionListPanel extends StatelessWidget {
             ),
           ),
           if (index != platforms.length - 1)
-            const Padding(
+            Padding(
               padding: EdgeInsets.only(left: 63, right: 16),
-              child: Divider(height: 1, color: Color(0xFFF0F0F0)),
+              child: Divider(
+                height: 1,
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
             ),
         ],
       ],
