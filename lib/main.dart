@@ -28,7 +28,7 @@ class AiSettings {
     enabled: false,
     apiUrl: 'https://api.openai.com/v1',
     model: '',
-    webMode: AiWebMode.modelOnly,
+    webMode: AiWebMode.nativeWeb,
     systemPrompt: _defaultAiPrompt,
   );
 
@@ -71,16 +71,12 @@ class AiSettingsStore {
   static Future<(AiSettings, String)> load() async {
     final prefs = await SharedPreferences.getInstance();
     final key = await _secureStorage.read(key: _keyName) ?? '';
-    final mode = AiWebMode.values.firstWhere(
-      (item) => item.name == prefs.getString(_webModeKey),
-      orElse: () => AiWebMode.modelOnly,
-    );
     return (
       AiSettings(
         enabled: prefs.getBool(_enabledKey) ?? false,
         apiUrl: prefs.getString(_urlKey) ?? AiSettings.defaults.apiUrl,
         model: prefs.getString(_modelKey) ?? '',
-        webMode: mode,
+        webMode: AiWebMode.nativeWeb,
         systemPrompt: prefs.getString(_promptKey) ?? _defaultAiPrompt,
       ),
       key,
@@ -973,11 +969,27 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         ),
                         child: IconButton(
                           tooltip: _aiMode ? '退出 AI 搜索' : 'AI 搜索',
-                          onPressed: () => setState(() {
-                            _aiMode = !_aiMode;
-                            _aiError = null;
-                            _aiAnswer = '';
-                          }),
+                          onPressed: () {
+                            final question = _controller.text.trim();
+                            if (_aiMode) {
+                              setState(() {
+                                _aiMode = false;
+                                _aiError = null;
+                                _aiAnswer = '';
+                              });
+                              return;
+                            }
+                            setState(() {
+                              _aiMode = true;
+                              _aiError = null;
+                              _aiAnswer = '';
+                            });
+                            if (question.isNotEmpty) {
+                              _runAiSearch();
+                            } else {
+                              _focusNode.requestFocus();
+                            }
+                          },
                           icon: Text(
                             'AI',
                             style: TextStyle(
@@ -2465,48 +2477,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                         ),
                       ),
                     ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 25),
-              const Text(
-                '联网搜索方式',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: Color(0xFF8A8A8F),
-                ),
-              ),
-              const SizedBox(height: 8),
-              _SettingsCard(
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: DropdownButtonHideUnderline(
-                    child: DropdownButton<AiWebMode>(
-                      isExpanded: true,
-                      value: _settings.webMode,
-                      items: const [
-                        DropdownMenuItem(
-                          value: AiWebMode.nativeWeb,
-                          child: Text('模型原生联网（由服务端决定）'),
-                        ),
-                        DropdownMenuItem(
-                          value: AiWebMode.backendSearch,
-                          child: Text('后端自带搜索（由服务端决定）'),
-                        ),
-                        DropdownMenuItem(
-                          value: AiWebMode.modelOnly,
-                          child: Text('仅模型回答（不联网）'),
-                        ),
-                      ],
-                      onChanged: (mode) {
-                        if (mode != null) {
-                          setState(
-                            () => _settings = _settings.copyWith(webMode: mode),
-                          );
-                        }
-                      },
-                    ),
                   ),
                 ),
               ),
