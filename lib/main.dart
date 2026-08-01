@@ -206,13 +206,6 @@ class SearchPlatform {
 
 const _defaultPlatforms = <SearchPlatform>[
   SearchPlatform(
-    name: 'ChatGPT',
-    shortName: 'G',
-    color: Color(0xFF111111),
-    packageName: 'com.openai.chatgpt',
-    deepLinkTemplate: 'chatgpt://new-chat?prompt={keyword}',
-  ),
-  SearchPlatform(
     name: '小红书',
     shortName: '红',
     color: Color(0xFFFF2442),
@@ -269,6 +262,14 @@ const _defaultPlatforms = <SearchPlatform>[
     packageName: 'com.xunmeng.pinduoduo',
     deepLinkTemplate:
         'pinduoduo://com.xunmeng.pinduoduo/search_result.html?search_key={keyword}',
+  ),
+  SearchPlatform(
+    name: 'ChatGPT',
+    shortName: 'G',
+    color: Color(0xFF111111),
+    packageName: 'com.openai.chatgpt',
+    deepLinkTemplate: 'chatgpt://new-chat?prompt={keyword}',
+    isEnabled: false,
   ),
 ];
 
@@ -351,12 +352,15 @@ class _SearchHomePageState extends State<SearchHomePage> {
                 (item) => SearchPlatform.fromJson(item as Map<String, dynamic>),
               ),
             ];
-      final platforms =
-          loadedPlatforms.any(
-            (platform) => platform.packageName == 'com.openai.chatgpt',
-          )
-          ? loadedPlatforms
-          : [_defaultPlatforms.first, ...loadedPlatforms];
+      final chatGpt = loadedPlatforms
+          .where((platform) => platform.packageName == 'com.openai.chatgpt')
+          .firstOrNull;
+      final platforms = [
+        ...loadedPlatforms.where(
+          (platform) => platform.packageName != 'com.openai.chatgpt',
+        ),
+        chatGpt ?? _defaultPlatforms.last,
+      ];
       if (mounted) {
         setState(() {
           _history = prefs.getStringList('search_history') ?? [];
@@ -1662,7 +1666,10 @@ class _PlatformTile extends StatelessWidget {
     leading: _AppIcon(platform: platform, size: 42),
     title: Text(
       platform.name,
-      style: const TextStyle(fontWeight: FontWeight.w700),
+      maxLines: 1,
+      softWrap: false,
+      overflow: TextOverflow.ellipsis,
+      style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
     ),
     onTap: editAction,
     trailing: deleteAction == null
@@ -1671,18 +1678,23 @@ class _PlatformTile extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               if (onEnabledChanged != null)
-                Transform.scale(
-                  scale: .82,
-                  child: Switch(
-                    value: platform.isEnabled,
-                    onChanged: onEnabledChanged,
+                SizedBox(
+                  width: 42,
+                  child: Transform.scale(
+                    scale: .72,
+                    child: Switch(
+                      value: platform.isEnabled,
+                      activeThumbColor: const Color(0xFFFFFFFF),
+                      activeTrackColor: const Color(0xFF22C55E),
+                      onChanged: onEnabledChanged,
+                    ),
                   ),
                 ),
               if (reorderIndex != null)
                 ReorderableDragStartListener(
                   index: reorderIndex!,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    padding: const EdgeInsets.symmetric(horizontal: 3),
                     child: Icon(
                       LucideIcons.gripVertical,
                       size: 20,
@@ -1701,6 +1713,11 @@ class _PlatformTile extends StatelessWidget {
                   PopupMenuItem(value: 'delete', child: Text('删除平台')),
                 ],
                 icon: const Icon(Icons.more_horiz_rounded),
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints.tightFor(
+                  width: 36,
+                  height: 36,
+                ),
               ),
             ],
           ),
