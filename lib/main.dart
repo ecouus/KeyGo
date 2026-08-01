@@ -826,43 +826,82 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
         ),
       ],
     ),
-    floatingActionButton: FloatingActionButton.extended(
-      onPressed: _addOrEdit,
-      icon: const Icon(Icons.add),
-      label: const Text('添加平台'),
-    ),
-    body: _platforms.isEmpty
-        ? const Center(child: Text('还没有搜索平台'))
-        : ReorderableListView.builder(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 90),
-            itemCount: _platforms.length,
-            onReorderItem: (oldIndex, newIndex) => setState(() {
-              final item = _platforms.removeAt(oldIndex);
-              _platforms.insert(newIndex, item);
-            }),
-            itemBuilder: (context, index) {
-              final platform = _platforms[index];
-              return Card(
-                key: ValueKey('${platform.packageName}-$index'),
-                elevation: 0,
-                color: Theme.of(context).colorScheme.surface,
-                surfaceTintColor: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(
-                    color: Theme.of(context).colorScheme.outlineVariant,
+    body: ReorderableListView.builder(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+      itemCount: _platforms.length,
+      buildDefaultDragHandles: false,
+      onReorderItem: (oldIndex, newIndex) => setState(() {
+        final item = _platforms.removeAt(oldIndex);
+        _platforms.insert(newIndex, item);
+      }),
+      footer: Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(18),
+          onTap: _addOrEdit,
+          child: Container(
+            height: 68,
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surface,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: Theme.of(context).colorScheme.outlineVariant,
+              ),
+            ),
+            child: Row(
+              children: [
+                const SizedBox(width: 16),
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.surfaceContainerHighest,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    LucideIcons.plus,
+                    size: 21,
+                    color: Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
-                child: _PlatformTile(
-                  platform: platform,
-                  editAction: () =>
-                      _addOrEdit(platform: platform, index: index),
-                  deleteAction: () =>
-                      setState(() => _platforms.removeAt(index)),
+                const SizedBox(width: 14),
+                Text(
+                  '添加平台',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: Theme.of(context).colorScheme.onSurface,
+                  ),
                 ),
-              );
-            },
+              ],
+            ),
           ),
+        ),
+      ),
+      itemBuilder: (context, index) {
+        final platform = _platforms[index];
+        return Card(
+          key: ValueKey('${platform.packageName}-$index'),
+          elevation: 0,
+          color: Theme.of(context).colorScheme.surface,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+          ),
+          child: _PlatformTile(
+            platform: platform,
+            reorderIndex: index,
+            editAction: () => _addOrEdit(platform: platform, index: index),
+            deleteAction: () => setState(() => _platforms.removeAt(index)),
+          ),
+        );
+      },
+    ),
   );
 }
 
@@ -1543,10 +1582,12 @@ class _PlatformTile extends StatelessWidget {
     required this.platform,
     this.deleteAction,
     this.editAction,
+    this.reorderIndex,
   });
   final SearchPlatform platform;
   final VoidCallback? deleteAction;
   final VoidCallback? editAction;
+  final int? reorderIndex;
   @override
   Widget build(BuildContext context) => ListTile(
     contentPadding: EdgeInsets.zero,
@@ -1566,6 +1607,18 @@ class _PlatformTile extends StatelessWidget {
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (reorderIndex != null)
+                ReorderableDragStartListener(
+                  index: reorderIndex!,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Icon(
+                      LucideIcons.gripVertical,
+                      size: 20,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
               IconButton(
                 onPressed: editAction,
                 tooltip: '编辑',

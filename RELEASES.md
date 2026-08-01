@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v1.17.0 | `releases/KeyGo-v1.17.0-平台卡片排序版.apk` | Moves “Add platform” into a matching final list card and adds visible drag handles for ordering platforms. |
 | v1.16.1 | `releases/KeyGo-v1.16.1-深色模式修复版.apk` | Restores real dark-mode surfaces, borders, text, sheets, and settings while preserving the exact pure-white light mode. |
 | v1.16.0 | `releases/KeyGo-v1.16.0-命令面板重构版.apk` | Rebuilds the home screen as a command-style search interface, with visible theme pills and action-list affordances. |
 | v1.15.0 | `releases/KeyGo-v1.15.0-Shadcn组件版.apk` | Adds shadcn UI input primitives and a unified Lucide icon set for the search and settings experience. |
