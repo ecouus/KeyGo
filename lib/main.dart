@@ -86,6 +86,16 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
             onSurfaceVariant: const Color(0xFF777777),
           ),
       scaffoldBackgroundColor: Colors.white,
+      canvasColor: Colors.white,
+      dialogTheme: const DialogThemeData(backgroundColor: Colors.white),
+      bottomSheetTheme: const BottomSheetThemeData(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+      ),
+      appBarTheme: const AppBarTheme(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+      ),
     ),
     darkTheme: ThemeData(
       useMaterial3: true,
@@ -463,6 +473,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Scaffold(
+      backgroundColor: Colors.white,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
