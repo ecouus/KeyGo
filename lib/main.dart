@@ -74,10 +74,17 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
     themeMode: _themeMode,
     theme: ThemeData(
       useMaterial3: true,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFF6750A4),
-        brightness: Brightness.light,
-      ),
+      colorScheme:
+          ColorScheme.fromSeed(
+            seedColor: Colors.black,
+            brightness: Brightness.light,
+          ).copyWith(
+            surface: Colors.white,
+            surfaceContainerHighest: const Color(0xFFF2F2F2),
+            outlineVariant: const Color(0xFFE9E9E9),
+            onSurface: const Color(0xFF1D1D1F),
+            onSurfaceVariant: const Color(0xFF777777),
+          ),
       scaffoldBackgroundColor: Colors.white,
     ),
     darkTheme: ThemeData(
