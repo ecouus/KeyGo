@@ -95,6 +95,13 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        titleTextStyle: TextStyle(
+          color: Color(0xFF18181A),
+          fontSize: 21,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.4,
+        ),
       ),
     ),
     darkTheme: ThemeData(
@@ -476,7 +483,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
       backgroundColor: Colors.white,
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 14, 24, 18),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
           child: Column(
             children: [
               if (_keyword.isEmpty)
@@ -487,15 +494,15 @@ class _SearchHomePageState extends State<SearchHomePage> {
                       'KeyGo',
                       style: TextStyle(
                         color: colors.onSurface,
-                        fontSize: 29,
+                        fontSize: 25,
                         fontWeight: FontWeight.w800,
-                        letterSpacing: -1.1,
+                        letterSpacing: -0.8,
                       ),
                     ),
                     IconButton(
                       tooltip: '设置',
                       onPressed: _openSettings,
-                      icon: const Icon(Icons.settings_outlined, size: 29),
+                      icon: const Icon(Icons.settings_outlined, size: 24),
                       color: colors.onSurface,
                     ),
                   ],
@@ -526,11 +533,11 @@ class _SearchHomePageState extends State<SearchHomePage> {
                   border: Border.all(
                     color: Colors.white.withValues(alpha: 0.78),
                   ),
-                  boxShadow: [
+                  boxShadow: const [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.055),
-                      blurRadius: 20,
-                      offset: const Offset(0, 8),
+                      color: Color(0x12000000),
+                      blurRadius: 18,
+                      offset: Offset(0, 6),
                     ),
                   ],
                 ),
@@ -653,38 +660,39 @@ class _SettingsPageState extends State<SettingsPage> {
         title: const Text('设置', style: TextStyle(fontWeight: FontWeight.w800)),
       ),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 10, 24, 32),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
         children: [
           const Text(
             '外观',
-            style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
-          ),
-          const SizedBox(height: 10),
-          Card(
-            elevation: 0,
-            color: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-              side: const BorderSide(color: Color(0xFFF0F0F0)),
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF8A8A8F),
             ),
+          ),
+          const SizedBox(height: 8),
+          _SettingsCard(
             child: Padding(
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.all(10),
               child: SegmentedButton<ThemeMode>(
+                style: const ButtonStyle(
+                  visualDensity: VisualDensity.compact,
+                  textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
+                ),
                 segments: const [
                   ButtonSegment(
                     value: ThemeMode.system,
-                    icon: Icon(Icons.brightness_auto_outlined),
+                    icon: Icon(Icons.brightness_auto_outlined, size: 18),
                     label: _ThemeSegmentLabel('跟随系统'),
                   ),
                   ButtonSegment(
                     value: ThemeMode.light,
-                    icon: Icon(Icons.light_mode_outlined),
+                    icon: Icon(Icons.light_mode_outlined, size: 18),
                     label: _ThemeSegmentLabel('浅色'),
                   ),
                   ButtonSegment(
                     value: ThemeMode.dark,
-                    icon: Icon(Icons.dark_mode_outlined),
+                    icon: Icon(Icons.dark_mode_outlined, size: 18),
                     label: _ThemeSegmentLabel('深色'),
                   ),
                 ],
@@ -697,49 +705,36 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 25),
           const Text(
             '搜索',
-            style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
-          ),
-          const SizedBox(height: 10),
-          Card(
-            elevation: 0,
-            color: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-              side: const BorderSide(color: Color(0xFFF0F0F0)),
-            ),
-            child: ListTile(
-              leading: const Icon(Icons.grid_view_rounded),
-              title: const Text(
-                '平台展示方式',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              subtitle: Text(_selectedDisplayMode.label),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: _selectDisplayMode,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF8A8A8F),
             ),
           ),
-          const SizedBox(height: 10),
-          Card(
-            elevation: 0,
-            color: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-              side: const BorderSide(color: Color(0xFFF0F0F0)),
-            ),
-            child: ListTile(
-              leading: const Icon(Icons.manage_search_outlined),
-              title: const Text(
-                '搜索配置',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              subtitle: Text('已配置 ${_platforms.length} 个平台'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: _openSearchConfig,
+          const SizedBox(height: 8),
+          _SettingsCard(
+            child: Column(
+              children: [
+                _SettingsRow(
+                  icon: Icons.grid_view_rounded,
+                  title: '平台展示方式',
+                  subtitle: _selectedDisplayMode.label,
+                  onTap: _selectDisplayMode,
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(left: 68, right: 18),
+                  child: Divider(height: 1, color: Color(0xFFF0F0F0)),
+                ),
+                _SettingsRow(
+                  icon: Icons.manage_search_outlined,
+                  title: '搜索配置',
+                  subtitle: '已配置 ${_platforms.length} 个平台',
+                  onTap: _openSearchConfig,
+                ),
+              ],
             ),
           ),
         ],
@@ -798,7 +793,7 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
     body: _platforms.isEmpty
         ? const Center(child: Text('还没有搜索平台'))
         : ReorderableListView.builder(
-            padding: const EdgeInsets.fromLTRB(24, 12, 24, 90),
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 90),
             itemCount: _platforms.length,
             onReorderItem: (oldIndex, newIndex) => setState(() {
               final item = _platforms.removeAt(oldIndex);
@@ -812,8 +807,8 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
                 color: Colors.white,
                 surfaceTintColor: Colors.transparent,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  side: const BorderSide(color: Color(0xFFF0F0F0)),
+                  borderRadius: BorderRadius.circular(18),
+                  side: const BorderSide(color: Color(0xFFEDEDEF)),
                 ),
                 child: _PlatformTile(
                   platform: platform,
@@ -841,6 +836,59 @@ class _ThemeSegmentLabel extends StatelessWidget {
       softWrap: false,
       style: const TextStyle(fontSize: 12),
     ),
+  );
+}
+
+class _SettingsCard extends StatelessWidget {
+  const _SettingsCard({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: const Color(0xFFEDEDEF)),
+    ),
+    child: child,
+  );
+}
+
+class _SettingsRow extends StatelessWidget {
+  const _SettingsRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    minVerticalPadding: 11,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+    leading: Container(
+      width: 38,
+      height: 38,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF5F5F6),
+        shape: BoxShape.circle,
+      ),
+      child: Icon(icon, size: 20, color: const Color(0xFF26262A)),
+    ),
+    title: Text(
+      title,
+      style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+    ),
+    subtitle: Text(
+      subtitle,
+      style: const TextStyle(fontSize: 12, color: Color(0xFF85858A)),
+    ),
+    trailing: const Icon(Icons.chevron_right_rounded, color: Color(0xFFB4B4B8)),
+    onTap: onTap,
   );
 }
 
@@ -1148,14 +1196,14 @@ class _PlatformGrid extends StatelessWidget {
           physics: const BouncingScrollPhysics(),
           padding: EdgeInsets.fromLTRB(
             0,
-            displayMode == PlatformDisplayMode.list ? 68 : 20,
+            displayMode == PlatformDisplayMode.list ? 62 : 20,
             0,
             20,
           ),
           child: Transform.translate(
             offset: Offset(
               0,
-              displayMode == PlatformDisplayMode.list ? -45 : 0,
+              displayMode == PlatformDisplayMode.list ? -38 : 0,
             ),
             child: ConstrainedBox(
               constraints: BoxConstraints(
@@ -1185,7 +1233,7 @@ class _PlatformGrid extends StatelessWidget {
                     ),
                   ],
                   SizedBox(
-                    height: displayMode == PlatformDisplayMode.list ? 26 : 28,
+                    height: displayMode == PlatformDisplayMode.list ? 20 : 28,
                   ),
                   MediaQuery.withNoTextScaling(
                     child: displayMode == PlatformDisplayMode.list
@@ -1325,8 +1373,8 @@ class _ActionListPanel extends StatelessWidget {
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(26),
-      border: Border.all(color: const Color(0xFFF0F0F0)),
+      borderRadius: BorderRadius.circular(18),
+      border: Border.all(color: const Color(0xFFEDEDEF)),
     ),
     child: Column(
       children: [
@@ -1334,13 +1382,13 @@ class _ActionListPanel extends StatelessWidget {
           InkWell(
             onTap: () => onSelected(platforms[index]),
             child: SizedBox(
-              height: 58,
+              height: 54,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
                   children: [
-                    _AppIcon(platform: platforms[index], size: 36),
-                    const SizedBox(width: 14),
+                    _AppIcon(platform: platforms[index], size: 34),
+                    const SizedBox(width: 13),
                     Expanded(
                       child: RichText(
                         maxLines: 1,
@@ -1348,7 +1396,7 @@ class _ActionListPanel extends StatelessWidget {
                         text: TextSpan(
                           style: const TextStyle(
                             color: Color(0xFF1D1D1F),
-                            fontSize: 15,
+                            fontSize: 14,
                           ),
                           children: [
                             const TextSpan(text: '用 '),
@@ -1377,8 +1425,8 @@ class _ActionListPanel extends StatelessWidget {
           ),
           if (index != platforms.length - 1)
             const Padding(
-              padding: EdgeInsets.only(left: 70, right: 22),
-              child: Divider(height: 1, color: Color(0xFFE9E9E9)),
+              padding: EdgeInsets.only(left: 63, right: 18),
+              child: Divider(height: 1, color: Color(0xFFF0F0F0)),
             ),
         ],
       ],
