@@ -1091,61 +1091,71 @@ class _PlatformGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    return Column(
-      key: const ValueKey('platforms'),
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        Text(
-          '选择搜索平台',
-          style: Theme.of(context).textTheme.titleLarge?.copyWith(
-            color: colors.onSurface,
-            fontWeight: FontWeight.w800,
+    return LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        key: const ValueKey('platforms-scroll'),
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(vertical: 20),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(minHeight: constraints.maxHeight - 40),
+          child: Column(
+            key: const ValueKey('platforms'),
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text(
+                '选择搜索平台',
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                  color: colors.onSurface,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '搜索 “$keyword”',
+                style: TextStyle(color: colors.onSurfaceVariant, fontSize: 15),
+              ),
+              const SizedBox(height: 28),
+              MediaQuery.withNoTextScaling(
+                child: displayMode == PlatformDisplayMode.list
+                    ? ListView.separated(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: platforms.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 8),
+                        itemBuilder: (_, index) => _PlatformListChoice(
+                          platform: platforms[index],
+                          onTap: () => onSelected(platforms[index]),
+                        ),
+                      )
+                    : GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount:
+                              displayMode == PlatformDisplayMode.cards ? 4 : 5,
+                          mainAxisSpacing:
+                              displayMode == PlatformDisplayMode.cards
+                              ? 12
+                              : 10,
+                          crossAxisSpacing:
+                              displayMode == PlatformDisplayMode.cards ? 10 : 8,
+                          childAspectRatio:
+                              displayMode == PlatformDisplayMode.cards
+                              ? .84
+                              : .78,
+                        ),
+                        itemCount: platforms.length,
+                        itemBuilder: (_, index) => _PlatformGridChoice(
+                          platform: platforms[index],
+                          compact: displayMode == PlatformDisplayMode.compact,
+                          onTap: () => onSelected(platforms[index]),
+                        ),
+                      ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 6),
-        Text(
-          '搜索 “$keyword”',
-          style: TextStyle(color: colors.onSurfaceVariant, fontSize: 15),
-        ),
-        const SizedBox(height: 28),
-        MediaQuery.withNoTextScaling(
-          child: displayMode == PlatformDisplayMode.list
-              ? ListView.separated(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: platforms.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 8),
-                  itemBuilder: (_, index) => _PlatformListChoice(
-                    platform: platforms[index],
-                    onTap: () => onSelected(platforms[index]),
-                  ),
-                )
-              : GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: displayMode == PlatformDisplayMode.cards
-                        ? 4
-                        : 5,
-                    mainAxisSpacing: displayMode == PlatformDisplayMode.cards
-                        ? 12
-                        : 10,
-                    crossAxisSpacing: displayMode == PlatformDisplayMode.cards
-                        ? 10
-                        : 8,
-                    childAspectRatio: displayMode == PlatformDisplayMode.cards
-                        ? .84
-                        : .78,
-                  ),
-                  itemCount: platforms.length,
-                  itemBuilder: (_, index) => _PlatformGridChoice(
-                    platform: platforms[index],
-                    compact: displayMode == PlatformDisplayMode.compact,
-                    onTap: () => onSelected(platforms[index]),
-                  ),
-                ),
-        ),
-      ],
+      ),
     );
   }
 }
@@ -1210,13 +1220,17 @@ class _PlatformListChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     elevation: 0,
+    margin: EdgeInsets.zero,
     child: ListTile(
-      leading: _AppIcon(platform: platform, size: 42),
+      dense: true,
+      minVerticalPadding: 4,
+      visualDensity: const VisualDensity(vertical: -3),
+      leading: _AppIcon(platform: platform, size: 34),
       title: Text(
         platform.name,
-        style: const TextStyle(fontWeight: FontWeight.w700),
+        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
       ),
-      trailing: const Icon(Icons.arrow_forward_rounded),
+      trailing: const Icon(Icons.arrow_forward_rounded, size: 19),
       onTap: onTap,
     ),
   );

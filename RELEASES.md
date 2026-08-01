@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v1.7.4 | `releases/KeyGo-v1.7.4-键盘滚动与紧凑列表版.apk` | Makes the platform area scrollable while the keyboard remains open and compacts the list layout. |
 | v1.7.3 | `releases/KeyGo-v1.7.3-设置栏优化版.apk` | Settings returns and saves platform configuration correctly without a completion button. |
 | v1.7.2 | `releases/KeyGo-v1.7.2-设置栏优化版.apk` | Removes the redundant Settings completion button and tightens the back-title spacing. |
 | v1.7.1 | `releases/KeyGo-v1.7.1-更名版.apk` | Renames the app from Seekly to KeyGo. |
