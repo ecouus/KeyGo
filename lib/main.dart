@@ -611,42 +611,9 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  static const _channel = MethodChannel('aggregate_search/app_launcher');
   late List<SearchPlatform> _platforms = [...widget.platforms];
   late ThemeMode _selectedTheme = widget.themeMode;
   late PlatformDisplayMode _selectedDisplayMode = widget.displayMode;
-  String _iconStyle = 'light';
-
-  @override
-  void initState() {
-    super.initState();
-    _loadIconStyle();
-  }
-
-  Future<void> _loadIconStyle() async {
-    final style =
-        (await SharedPreferences.getInstance()).getString(
-          'launcher_icon_style',
-        ) ??
-        'light';
-    if (mounted) setState(() => _iconStyle = style);
-    await _channel.invokeMethod<void>('setLauncherIcon', {'style': style});
-  }
-
-  Future<void> _selectIcon() async {
-    final result = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (_) => _IconStyleSheet(selected: _iconStyle),
-    );
-    if (result == null) return;
-    setState(() => _iconStyle = result);
-    await (await SharedPreferences.getInstance()).setString(
-      'launcher_icon_style',
-      result,
-    );
-    await _channel.invokeMethod<void>('setLauncherIcon', {'style': result});
-  }
 
   Future<void> _openSearchConfig() async {
     final result = await Navigator.of(context).push<List<SearchPlatform>>(
@@ -728,26 +695,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   widget.onThemeChanged(mode);
                 },
               ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Card(
-            elevation: 0,
-            color: Colors.white,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(24),
-              side: const BorderSide(color: Color(0xFFF0F0F0)),
-            ),
-            child: ListTile(
-              leading: _IconStylePreview(style: _iconStyle, size: 34),
-              title: const Text(
-                '应用图标',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              subtitle: Text(_iconStyle == 'light' ? '白底黑字（默认）' : '黑底白字'),
-              trailing: const Icon(Icons.chevron_right_rounded),
-              onTap: _selectIcon,
             ),
           ),
           const SizedBox(height: 28),
@@ -893,127 +840,6 @@ class _ThemeSegmentLabel extends StatelessWidget {
       maxLines: 1,
       softWrap: false,
       style: const TextStyle(fontSize: 12),
-    ),
-  );
-}
-
-class _IconStyleSheet extends StatelessWidget {
-  const _IconStyleSheet({required this.selected});
-  final String selected;
-  @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.fromLTRB(24, 12, 24, 30),
-    decoration: const BoxDecoration(
-      color: Colors.white,
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
-    child: SafeArea(
-      top: false,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 38,
-            height: 4,
-            decoration: BoxDecoration(
-              color: const Color(0xFFD1D1D1),
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
-          const SizedBox(height: 20),
-          const Align(
-            alignment: Alignment.centerLeft,
-            child: Text(
-              '应用图标',
-              style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Row(
-            children: ['light', 'dark']
-                .map(
-                  (style) => Expanded(
-                    child: Padding(
-                      padding: EdgeInsets.only(
-                        right: style == 'light' ? 12 : 0,
-                      ),
-                      child: InkWell(
-                        onTap: () => Navigator.pop(context, style),
-                        borderRadius: BorderRadius.circular(20),
-                        child: Container(
-                          height: 142,
-                          decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: selected == style
-                                  ? Colors.black
-                                  : const Color(0xFFE7E7E7),
-                              width: selected == style ? 3 : 1,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              _IconStylePreview(style: style, size: 70),
-                              const SizedBox(height: 10),
-                              Text(
-                                style == 'light' ? '白底黑字' : '黑底白字',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                )
-                .toList(),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _IconStylePreview extends StatelessWidget {
-  const _IconStylePreview({required this.style, required this.size});
-  final String style;
-  final double size;
-  @override
-  Widget build(BuildContext context) => Container(
-    width: size,
-    height: size,
-    alignment: Alignment.center,
-    decoration: BoxDecoration(
-      color: style == 'dark' ? Colors.black : Colors.white,
-      borderRadius: BorderRadius.circular(size * .22),
-      border: Border.all(color: const Color(0xFFE3E3E3)),
-    ),
-    child: RichText(
-      textAlign: TextAlign.center,
-      text: TextSpan(
-        style: TextStyle(
-          fontSize: size * .22,
-          fontWeight: FontWeight.w900,
-          height: .82,
-          color: style == 'dark' ? Colors.white : Colors.black,
-        ),
-        children: const [
-          TextSpan(text: 'Ke'),
-          TextSpan(
-            text: 'y',
-            style: TextStyle(color: Color(0xFF135CFF)),
-          ),
-          TextSpan(text: '\nG'),
-          TextSpan(
-            text: 'o',
-            style: TextStyle(color: Color(0xFF135CFF)),
-          ),
-        ],
-      ),
     ),
   );
 }

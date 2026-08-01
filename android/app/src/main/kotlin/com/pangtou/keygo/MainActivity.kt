@@ -2,7 +2,6 @@ package com.pangtou.keygo
 
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.ComponentName
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -33,11 +32,6 @@ class MainActivity : FlutterActivity() {
                         result.success(openAppSearch(packageName, deepLink))
                     }
                     "getAppIcon" -> result.success(call.argument<String>("packageName")?.let { appIconBytes(it) })
-                    "setLauncherIcon" -> {
-                        val style = call.argument<String>("style") ?: "light"
-                        setLauncherIcon(style)
-                        result.success(null)
-                    }
                     else -> result.notImplemented()
                 }
             }
@@ -65,15 +59,6 @@ class MainActivity : FlutterActivity() {
         val bitmap = packageManager.getApplicationIcon(packageName).toBitmap()
         java.io.ByteArrayOutputStream().use { output -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, output); output.toByteArray() }
     } catch (_: Exception) { null }
-
-    private fun setLauncherIcon(style: String) {
-        val light = ComponentName(this, "$packageName.LightIconLauncher")
-        val dark = ComponentName(this, "$packageName.DarkIconLauncher")
-        val enabled = if (style == "dark") dark else light
-        val disabled = if (style == "dark") light else dark
-        packageManager.setComponentEnabledSetting(enabled, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP)
-        packageManager.setComponentEnabledSetting(disabled, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP)
-    }
 
     private fun Drawable.toBitmap(): Bitmap {
         if (this is android.graphics.drawable.BitmapDrawable) return bitmap
