@@ -252,8 +252,6 @@ class SearchHomePage extends StatefulWidget {
 
 class _SearchHomePageState extends State<SearchHomePage> {
   static const _channel = MethodChannel('aggregate_search/app_launcher');
-  static const _height = 50.0;
-  static const _radius = _height / 2;
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
   String _keyword = '';
@@ -498,29 +496,48 @@ class _SearchHomePageState extends State<SearchHomePage> {
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
           child: Column(
             children: [
-              if (_keyword.isEmpty)
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'KeyGo',
-                      style: TextStyle(
-                        color: colors.onSurface,
-                        fontSize: 25,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.8,
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'KeyGo',
+                        style: TextStyle(
+                          color: colors.onSurface,
+                          fontSize: 24,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.9,
+                        ),
                       ),
+                      const SizedBox(height: 2),
+                      Text(
+                        _keyword.isEmpty ? '专注于搜索' : '搜索 “$_keyword”',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF8A8A8F),
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    width: 38,
+                    height: 38,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFF5F5F6),
+                      shape: BoxShape.circle,
                     ),
-                    IconButton(
+                    child: IconButton(
                       tooltip: '设置',
                       onPressed: _openSettings,
-                      icon: const Icon(LucideIcons.settings, size: 22),
+                      icon: const Icon(LucideIcons.settings, size: 20),
                       color: colors.onSurface,
                     ),
-                  ],
-                )
-              else
-                const SizedBox(height: 4),
+                  ),
+                ],
+              ),
               Expanded(
                 child: _keyword.isEmpty
                     ? const _EmptyState()
@@ -532,19 +549,12 @@ class _SearchHomePageState extends State<SearchHomePage> {
                       ),
               ),
               Container(
-                height: _keyword.isEmpty ? _height : 62,
-                padding: EdgeInsets.only(
-                  left: _keyword.isEmpty ? _radius : 31,
-                  right: 7,
-                ),
+                height: 56,
+                padding: const EdgeInsets.only(right: 6),
                 decoration: BoxDecoration(
                   color: Colors.white,
-                  borderRadius: BorderRadius.circular(
-                    _keyword.isEmpty ? _radius : 31,
-                  ),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.78),
-                  ),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: const Color(0xFFE5E5E7)),
                   boxShadow: const [
                     BoxShadow(
                       color: Color(0x12000000),
@@ -565,8 +575,14 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         cursorWidth: 1.5,
                         textInputAction: TextInputAction.search,
                         decoration: ShadDecoration.none,
-                        padding: EdgeInsets.zero,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
                         inputPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          LucideIcons.search,
+                          size: 19,
+                          color: Color(0xFF818187),
+                        ),
+                        gap: 10,
                         alignment: Alignment.centerLeft,
                         style: TextStyle(
                           color: colors.onSurface,
@@ -577,12 +593,10 @@ class _SearchHomePageState extends State<SearchHomePage> {
                     ),
                     const SizedBox(width: 8),
                     Container(
-                      width: _keyword.isEmpty ? 38 : 48,
-                      height: _keyword.isEmpty ? 38 : 48,
+                      width: 42,
+                      height: 42,
                       decoration: BoxDecoration(
-                        color: colors.surfaceContainerHighest.withValues(
-                          alpha: 0.60,
-                        ),
+                        color: const Color(0xFFF3F3F4),
                         shape: BoxShape.circle,
                       ),
                       child: IconButton(
@@ -594,7 +608,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
                           _keyword.isEmpty
                               ? LucideIcons.history
                               : LucideIcons.x,
-                          color: colors.onSurface,
+                          color: const Color(0xFF303035),
                         ),
                       ),
                     ),
@@ -631,6 +645,11 @@ class _SettingsPageState extends State<SettingsPage> {
   late List<SearchPlatform> _platforms = [...widget.platforms];
   late ThemeMode _selectedTheme = widget.themeMode;
   late PlatformDisplayMode _selectedDisplayMode = widget.displayMode;
+
+  void _setTheme(ThemeMode mode) {
+    setState(() => _selectedTheme = mode);
+    widget.onThemeChanged(mode);
+  }
 
   Future<void> _openSearchConfig() async {
     final result = await Navigator.of(context).push<List<SearchPlatform>>(
@@ -684,34 +703,29 @@ class _SettingsPageState extends State<SettingsPage> {
           _SettingsCard(
             child: Padding(
               padding: const EdgeInsets.all(10),
-              child: SegmentedButton<ThemeMode>(
-                style: const ButtonStyle(
-                  visualDensity: VisualDensity.compact,
-                  textStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12)),
-                ),
-                segments: const [
-                  ButtonSegment(
-                    value: ThemeMode.system,
-                    icon: Icon(Icons.brightness_auto_outlined, size: 18),
-                    label: _ThemeSegmentLabel('跟随系统'),
+              child: Row(
+                children: [
+                  _ThemeChoice(
+                    icon: LucideIcons.monitor,
+                    label: '系统',
+                    selected: _selectedTheme == ThemeMode.system,
+                    onTap: () => _setTheme(ThemeMode.system),
                   ),
-                  ButtonSegment(
-                    value: ThemeMode.light,
-                    icon: Icon(Icons.light_mode_outlined, size: 18),
-                    label: _ThemeSegmentLabel('浅色'),
+                  const SizedBox(width: 8),
+                  _ThemeChoice(
+                    icon: LucideIcons.sun,
+                    label: '浅色',
+                    selected: _selectedTheme == ThemeMode.light,
+                    onTap: () => _setTheme(ThemeMode.light),
                   ),
-                  ButtonSegment(
-                    value: ThemeMode.dark,
-                    icon: Icon(Icons.dark_mode_outlined, size: 18),
-                    label: _ThemeSegmentLabel('深色'),
+                  const SizedBox(width: 8),
+                  _ThemeChoice(
+                    icon: LucideIcons.moon,
+                    label: '深色',
+                    selected: _selectedTheme == ThemeMode.dark,
+                    onTap: () => _setTheme(ThemeMode.dark),
                   ),
                 ],
-                selected: {_selectedTheme},
-                onSelectionChanged: (value) {
-                  final mode = value.first;
-                  setState(() => _selectedTheme = mode);
-                  widget.onThemeChanged(mode);
-                },
               ),
             ),
           ),
@@ -833,18 +847,50 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
   );
 }
 
-class _ThemeSegmentLabel extends StatelessWidget {
-  const _ThemeSegmentLabel(this.text);
-  final String text;
+class _ThemeChoice extends StatelessWidget {
+  const _ThemeChoice({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+  final IconData icon;
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
-  Widget build(BuildContext context) => FittedBox(
-    fit: BoxFit.scaleDown,
-    child: Text(
-      text,
-      maxLines: 1,
-      softWrap: false,
-      style: const TextStyle(fontSize: 12),
+  Widget build(BuildContext context) => Expanded(
+    child: InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        height: 42,
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF1D1D20) : const Color(0xFFF5F5F6),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              icon,
+              size: 16,
+              color: selected ? Colors.white : const Color(0xFF55555A),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: selected ? Colors.white : const Color(0xFF55555A),
+              ),
+            ),
+          ],
+        ),
+      ),
     ),
   );
 }
@@ -857,8 +903,8 @@ class _SettingsCard extends StatelessWidget {
   Widget build(BuildContext context) => DecoratedBox(
     decoration: BoxDecoration(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(18),
-      border: Border.all(color: const Color(0xFFEDEDEF)),
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: const Color(0xFFE6E6E8)),
     ),
     child: child,
   );
@@ -1396,7 +1442,7 @@ class _ActionListPanel extends StatelessWidget {
           InkWell(
             onTap: () => onSelected(platforms[index]),
             child: SizedBox(
-              height: 54,
+              height: 56,
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(
@@ -1432,6 +1478,11 @@ class _ActionListPanel extends StatelessWidget {
                         ),
                       ),
                     ),
+                    const Icon(
+                      LucideIcons.chevronRight,
+                      size: 17,
+                      color: Color(0xFFAAAAB0),
+                    ),
                   ],
                 ),
               ),
@@ -1439,7 +1490,7 @@ class _ActionListPanel extends StatelessWidget {
           ),
           if (index != platforms.length - 1)
             const Padding(
-              padding: EdgeInsets.only(left: 63, right: 18),
+              padding: EdgeInsets.only(left: 63, right: 16),
               child: Divider(height: 1, color: Color(0xFFF0F0F0)),
             ),
         ],

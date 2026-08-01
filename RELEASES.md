@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v1.16.0 | `releases/KeyGo-v1.16.0-命令面板重构版.apk` | Rebuilds the home screen as a command-style search interface, with visible theme pills and action-list affordances. |
 | v1.15.0 | `releases/KeyGo-v1.15.0-Shadcn组件版.apk` | Adds shadcn UI input primitives and a unified Lucide icon set for the search and settings experience. |
 | v1.14.0 | `releases/KeyGo-v1.14.0-FlyClash风格版.apk` | Redesigns home, action list, settings, and configuration cards into a clean, compact desktop-style visual language. |
 | v1.13.0 | `releases/KeyGo-v1.13.0-系统自动图标版.apk` | Launcher icon now follows the Android system light/dark mode automatically; manual icon selection is removed. |
