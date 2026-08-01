@@ -1,12 +1,12 @@
-package com.pangtou.aggregate_search
+package com.pangtou.keygo
 
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.net.Uri
 import android.graphics.drawable.Drawable
+import android.net.Uri
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import io.flutter.embedding.android.FlutterActivity
@@ -21,10 +21,7 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
-                    "showKeyboard" -> {
-                        showKeyboard()
-                        result.success(null)
-                    }
+                    "showKeyboard" -> { showKeyboard(); result.success(null) }
                     "openSearch" -> {
                         val packageName = call.argument<String>("packageName")
                         val deepLink = call.argument<String>("deepLink")
@@ -34,20 +31,14 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(openAppSearch(packageName, deepLink))
                     }
-                    "getAppIcon" -> {
-                        val packageName = call.argument<String>("packageName")
-                        result.success(packageName?.let { appIconBytes(it) })
-                    }
+                    "getAppIcon" -> result.success(call.argument<String>("packageName")?.let { appIconBytes(it) })
                     else -> result.notImplemented()
                 }
             }
     }
 
     private fun showKeyboard() {
-        window.setSoftInputMode(
-            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
-                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
-        )
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
         window.decorView.postDelayed({
             val inputManager = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
             val target = currentFocus ?: window.decorView
@@ -57,44 +48,22 @@ class MainActivity : FlutterActivity() {
     }
 
     private fun openAppSearch(packageName: String, deepLink: String): String {
-        val searchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
-            setPackage(packageName)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-
-        return try {
-            startActivity(searchIntent)
-            "search"
-        } catch (_: ActivityNotFoundException) {
-            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-                ?: return "notInstalled"
-            try {
-                startActivity(launchIntent)
-                "home"
-            } catch (_: ActivityNotFoundException) {
-                "error"
-            }
+        val searchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply { setPackage(packageName); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
+        return try { startActivity(searchIntent); "search" } catch (_: ActivityNotFoundException) {
+            val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return "notInstalled"
+            try { startActivity(launchIntent); "home" } catch (_: ActivityNotFoundException) { "error" }
         }
     }
 
     private fun appIconBytes(packageName: String): ByteArray? = try {
-        val drawable = packageManager.getApplicationIcon(packageName)
-        val bitmap = drawable.toBitmap()
-        java.io.ByteArrayOutputStream().use { output ->
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)
-            output.toByteArray()
-        }
-    } catch (_: Exception) {
-        null
-    }
+        val bitmap = packageManager.getApplicationIcon(packageName).toBitmap()
+        java.io.ByteArrayOutputStream().use { output -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, output); output.toByteArray() }
+    } catch (_: Exception) { null }
 
     private fun Drawable.toBitmap(): Bitmap {
         if (this is android.graphics.drawable.BitmapDrawable) return bitmap
         val width = if (intrinsicWidth > 0) intrinsicWidth else 128
         val height = if (intrinsicHeight > 0) intrinsicHeight else 128
-        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
-            setBounds(0, 0, bitmap.width, bitmap.height)
-            draw(Canvas(bitmap))
-        }
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap -> setBounds(0, 0, bitmap.width, bitmap.height); draw(Canvas(bitmap)) }
     }
 }
