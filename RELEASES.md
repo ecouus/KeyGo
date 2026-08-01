@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v1.10.1 | `releases/KeyGo-v1.10.1-紧凑动作列表版.apk` | Compacts each action row, icon, typography, dividers, and spacing. |
 | v1.10.0 | `releases/KeyGo-v1.10.0-纯白界面版.apk` | Removes the default-count header and uses a pure white home and settings interface. |
 | v1.9.2 | `releases/KeyGo-v1.9.2-严格动作列表风格版.apk` | Closely matches the supplied action-list layout: top-aligned default count, one white action panel with dividers, and an overlapping bottom search field. |
 | v1.9.1 | `releases/KeyGo-v1.9.1-黑底字标版.apk` | Uses a black launcher icon background with white Key/G lettering while retaining the blue y/o design. |

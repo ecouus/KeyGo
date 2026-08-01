@@ -1305,7 +1305,7 @@ class _ActionListPanel extends StatelessWidget {
     clipBehavior: Clip.antiAlias,
     decoration: BoxDecoration(
       color: Colors.white,
-      borderRadius: BorderRadius.circular(30),
+      borderRadius: BorderRadius.circular(26),
       border: Border.all(color: const Color(0xFFF0F0F0)),
     ),
     child: Column(
@@ -1314,13 +1314,13 @@ class _ActionListPanel extends StatelessWidget {
           InkWell(
             onTap: () => onSelected(platforms[index]),
             child: SizedBox(
-              height: 82,
+              height: 58,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
+                padding: const EdgeInsets.symmetric(horizontal: 20),
                 child: Row(
                   children: [
-                    _AppIcon(platform: platforms[index], size: 48),
-                    const SizedBox(width: 20),
+                    _AppIcon(platform: platforms[index], size: 36),
+                    const SizedBox(width: 14),
                     Expanded(
                       child: RichText(
                         maxLines: 1,
@@ -1328,7 +1328,7 @@ class _ActionListPanel extends StatelessWidget {
                         text: TextSpan(
                           style: const TextStyle(
                             color: Color(0xFF1D1D1F),
-                            fontSize: 18,
+                            fontSize: 15,
                           ),
                           children: [
                             const TextSpan(text: '用 '),
@@ -1357,7 +1357,7 @@ class _ActionListPanel extends StatelessWidget {
           ),
           if (index != platforms.length - 1)
             const Padding(
-              padding: EdgeInsets.only(left: 92, right: 28),
+              padding: EdgeInsets.only(left: 70, right: 22),
               child: Divider(height: 1, color: Color(0xFFE9E9E9)),
             ),
         ],
