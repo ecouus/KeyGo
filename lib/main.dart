@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -77,7 +78,7 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
         seedColor: const Color(0xFF6750A4),
         brightness: Brightness.light,
       ),
-      scaffoldBackgroundColor: const Color(0xFFF4F4F4),
+      scaffoldBackgroundColor: const Color(0xFFE9ECEF),
     ),
     darkTheme: ThemeData(
       useMaterial3: true,
@@ -497,16 +498,16 @@ class _SearchHomePageState extends State<SearchHomePage> {
                 height: _height,
                 padding: const EdgeInsets.only(left: _radius, right: 6),
                 decoration: BoxDecoration(
-                  color: colors.surface.withValues(alpha: 0.75),
+                  color: Colors.white.withValues(alpha: 0.36),
                   borderRadius: BorderRadius.circular(_radius),
                   border: Border.all(
-                    color: colors.outlineVariant.withValues(alpha: 0.45),
+                    color: Colors.white.withValues(alpha: 0.78),
                   ),
                   boxShadow: [
                     BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.10),
-                      blurRadius: 28,
-                      offset: const Offset(0, 10),
+                      color: Colors.black.withValues(alpha: 0.055),
+                      blurRadius: 20,
+                      offset: const Offset(0, 8),
                     ),
                   ],
                 ),
@@ -637,6 +638,12 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 10),
           Card(
             elevation: 0,
+            color: Colors.white.withValues(alpha: .36),
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: BorderSide(color: Colors.white.withValues(alpha: .72)),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(12),
               child: SegmentedButton<ThemeMode>(
@@ -674,6 +681,12 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 10),
           Card(
             elevation: 0,
+            color: Colors.white.withValues(alpha: .36),
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: BorderSide(color: Colors.white.withValues(alpha: .72)),
+            ),
             child: ListTile(
               leading: const Icon(Icons.grid_view_rounded),
               title: const Text(
@@ -688,6 +701,12 @@ class _SettingsPageState extends State<SettingsPage> {
           const SizedBox(height: 10),
           Card(
             elevation: 0,
+            color: Colors.white.withValues(alpha: .36),
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(24),
+              side: BorderSide(color: Colors.white.withValues(alpha: .72)),
+            ),
             child: ListTile(
               leading: const Icon(Icons.manage_search_outlined),
               title: const Text(
@@ -765,6 +784,12 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
               return Card(
                 key: ValueKey('${platform.packageName}-$index'),
                 elevation: 0,
+                color: Colors.white.withValues(alpha: .36),
+                surfaceTintColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: BorderSide(color: Colors.white.withValues(alpha: .72)),
+                ),
                 child: _PlatformTile(
                   platform: platform,
                   editAction: () =>
@@ -1171,18 +1196,11 @@ class _PlatformGridChoice extends StatelessWidget {
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return InkWell(
       borderRadius: BorderRadius.circular(compact ? 18 : 20),
       onTap: onTap,
-      child: Ink(
-        decoration: BoxDecoration(
-          color: colors.surface.withValues(alpha: .65),
-          borderRadius: BorderRadius.circular(compact ? 18 : 20),
-          border: Border.all(
-            color: colors.outlineVariant.withValues(alpha: .45),
-          ),
-        ),
+      child: _GlassPanel(
+        radius: compact ? 18 : 20,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
           child: Column(
@@ -1213,14 +1231,42 @@ class _PlatformGridChoice extends StatelessWidget {
   }
 }
 
+class _GlassPanel extends StatelessWidget {
+  const _GlassPanel({required this.radius, required this.child});
+  final double radius;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: (isDark ? Colors.black : Colors.white).withValues(
+              alpha: isDark ? .22 : .32,
+            ),
+            borderRadius: BorderRadius.circular(radius),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: isDark ? .16 : .72),
+            ),
+          ),
+          child: child,
+        ),
+      ),
+    );
+  }
+}
+
 class _PlatformListChoice extends StatelessWidget {
   const _PlatformListChoice({required this.platform, required this.onTap});
   final SearchPlatform platform;
   final VoidCallback onTap;
   @override
-  Widget build(BuildContext context) => Card(
-    elevation: 0,
-    margin: EdgeInsets.zero,
+  Widget build(BuildContext context) => _GlassPanel(
+    radius: 18,
     child: ListTile(
       dense: true,
       minVerticalPadding: 4,
