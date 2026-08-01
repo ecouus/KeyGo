@@ -111,7 +111,7 @@ class SearchPlatform {
   );
 }
 
-const _builtInPlatforms = <SearchPlatform>[
+const _defaultPlatforms = <SearchPlatform>[
   SearchPlatform(
     name: '小红书',
     shortName: '红',
@@ -192,13 +192,10 @@ class _SearchHomePageState extends State<SearchHomePage> {
   final _focusNode = FocusNode();
   String _keyword = '';
   List<String> _history = [];
-  List<SearchPlatform> _customPlatforms = [];
+  List<SearchPlatform> _configuredPlatforms = [..._defaultPlatforms];
   bool _opening = false;
 
-  List<SearchPlatform> get _platforms => [
-    ..._builtInPlatforms,
-    ..._customPlatforms,
-  ];
+  List<SearchPlatform> get _platforms => _configuredPlatforms;
 
   @override
   void initState() {
@@ -231,8 +228,9 @@ class _SearchHomePageState extends State<SearchHomePage> {
   Future<void> _loadLocalData() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('custom_platforms');
-      final customs = raw == null
+      final raw = prefs.getString('search_platforms');
+      final legacyRaw = prefs.getString('custom_platforms');
+      final configured = raw == null
           ? <SearchPlatform>[]
           : (jsonDecode(raw) as List)
                 .map(
@@ -240,21 +238,32 @@ class _SearchHomePageState extends State<SearchHomePage> {
                       SearchPlatform.fromJson(item as Map<String, dynamic>),
                 )
                 .toList();
+      final platforms = raw != null
+          ? configured
+          : legacyRaw == null
+          ? [..._defaultPlatforms]
+          : [
+              ..._defaultPlatforms,
+              ...(jsonDecode(legacyRaw) as List).map(
+                (item) => SearchPlatform.fromJson(item as Map<String, dynamic>),
+              ),
+            ];
       if (mounted) {
         setState(() {
           _history = prefs.getStringList('search_history') ?? [];
-          _customPlatforms = customs;
+          _configuredPlatforms = platforms;
         });
       }
     } catch (_) {}
   }
 
-  Future<void> _persistCustomPlatforms() async {
+  Future<void> _persistPlatforms() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      'custom_platforms',
-      jsonEncode(_customPlatforms.map((e) => e.toJson()).toList()),
+      'search_platforms',
+      jsonEncode(_configuredPlatforms.map((e) => e.toJson()).toList()),
     );
+    await prefs.remove('custom_platforms');
   }
 
   Future<void> _saveSearch(String keyword) async {
@@ -399,15 +408,15 @@ class _SearchHomePageState extends State<SearchHomePage> {
     final updated = await Navigator.of(context).push<List<SearchPlatform>>(
       MaterialPageRoute(
         builder: (_) => SettingsPage(
-          customPlatforms: _customPlatforms,
+          platforms: _configuredPlatforms,
           themeMode: widget.themeMode,
           onThemeChanged: widget.onThemeChanged,
         ),
       ),
     );
     if (updated != null && mounted) {
-      setState(() => _customPlatforms = updated);
-      await _persistCustomPlatforms();
+      setState(() => _configuredPlatforms = updated);
+      await _persistPlatforms();
     }
   }
 
@@ -530,11 +539,11 @@ class _SearchHomePageState extends State<SearchHomePage> {
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
-    required this.customPlatforms,
+    required this.platforms,
     required this.themeMode,
     required this.onThemeChanged,
   });
-  final List<SearchPlatform> customPlatforms;
+  final List<SearchPlatform> platforms;
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeChanged;
   @override
@@ -542,16 +551,16 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  late List<SearchPlatform> _customs = [...widget.customPlatforms];
+  late List<SearchPlatform> _platforms = [...widget.platforms];
   late ThemeMode _selectedTheme = widget.themeMode;
-  Future<void> _add() async {
-    final item = await showModalBottomSheet<SearchPlatform>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => const _AddPlatformSheet(),
+
+  Future<void> _openSearchConfig() async {
+    final result = await Navigator.of(context).push<List<SearchPlatform>>(
+      MaterialPageRoute(
+        builder: (_) => SearchConfigurationPage(platforms: _platforms),
+      ),
     );
-    if (item != null) setState(() => _customs = [..._customs, item]);
+    if (result != null) setState(() => _platforms = result);
   }
 
   @override
@@ -559,10 +568,10 @@ class _SettingsPageState extends State<SettingsPage> {
     appBar: AppBar(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
-      title: const Text('平台设置', style: TextStyle(fontWeight: FontWeight.w800)),
+      title: const Text('设置', style: TextStyle(fontWeight: FontWeight.w800)),
       actions: [
         TextButton(
-          onPressed: () => Navigator.pop(context, _customs),
+          onPressed: () => Navigator.pop(context, _platforms),
           child: const Text('完成'),
         ),
       ],
@@ -602,45 +611,98 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         const SizedBox(height: 28),
         const Text(
-          '默认平台',
+          '搜索',
           style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
         ),
         const SizedBox(height: 10),
-        ..._builtInPlatforms.map((p) => _PlatformTile(platform: p)),
-        const SizedBox(height: 24),
-        Row(
-          children: [
-            const Text(
-              '我的平台',
-              style: TextStyle(fontSize: 14, color: Color(0xFF777777)),
+        Card(
+          elevation: 0,
+          child: ListTile(
+            leading: const Icon(Icons.manage_search_outlined),
+            title: const Text(
+              '搜索配置',
+              style: TextStyle(fontWeight: FontWeight.w700),
             ),
-            const Spacer(),
-            TextButton.icon(
-              onPressed: _add,
-              icon: const Icon(Icons.add, size: 18),
-              label: const Text('添加'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 6),
-        if (_customs.isEmpty)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Center(
-              child: Text(
-                '添加高德、Edge、大众点评等常用搜索入口',
-                style: TextStyle(color: Color(0xFF858585)),
-              ),
-            ),
-          ),
-        ..._customs.asMap().entries.map(
-          (entry) => _PlatformTile(
-            platform: entry.value,
-            deleteAction: () => setState(() => _customs.removeAt(entry.key)),
+            subtitle: Text('已配置 ${_platforms.length} 个平台'),
+            trailing: const Icon(Icons.chevron_right_rounded),
+            onTap: _openSearchConfig,
           ),
         ),
       ],
     ),
+  );
+}
+
+class SearchConfigurationPage extends StatefulWidget {
+  const SearchConfigurationPage({super.key, required this.platforms});
+  final List<SearchPlatform> platforms;
+  @override
+  State<SearchConfigurationPage> createState() =>
+      _SearchConfigurationPageState();
+}
+
+class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
+  late final List<SearchPlatform> _platforms = [...widget.platforms];
+
+  Future<void> _addOrEdit({SearchPlatform? platform, int? index}) async {
+    final item = await showModalBottomSheet<SearchPlatform>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _AddPlatformSheet(platform: platform),
+    );
+    if (item == null) return;
+    setState(() {
+      if (index == null) {
+        _platforms.add(item);
+      } else {
+        _platforms[index] = item;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      backgroundColor: Colors.transparent,
+      surfaceTintColor: Colors.transparent,
+      title: const Text('搜索配置', style: TextStyle(fontWeight: FontWeight.w800)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context, _platforms),
+          child: const Text('完成'),
+        ),
+      ],
+    ),
+    floatingActionButton: FloatingActionButton.extended(
+      onPressed: _addOrEdit,
+      icon: const Icon(Icons.add),
+      label: const Text('添加平台'),
+    ),
+    body: _platforms.isEmpty
+        ? const Center(child: Text('还没有搜索平台'))
+        : ReorderableListView.builder(
+            padding: const EdgeInsets.fromLTRB(24, 12, 24, 90),
+            itemCount: _platforms.length,
+            onReorderItem: (oldIndex, newIndex) => setState(() {
+              final item = _platforms.removeAt(oldIndex);
+              _platforms.insert(newIndex, item);
+            }),
+            itemBuilder: (context, index) {
+              final platform = _platforms[index];
+              return Card(
+                key: ValueKey('${platform.packageName}-$index'),
+                elevation: 0,
+                child: _PlatformTile(
+                  platform: platform,
+                  editAction: () =>
+                      _addOrEdit(platform: platform, index: index),
+                  deleteAction: () =>
+                      setState(() => _platforms.removeAt(index)),
+                ),
+              );
+            },
+          ),
   );
 }
 
@@ -661,15 +723,20 @@ class _ThemeSegmentLabel extends StatelessWidget {
 }
 
 class _AddPlatformSheet extends StatefulWidget {
-  const _AddPlatformSheet();
+  const _AddPlatformSheet({this.platform});
+  final SearchPlatform? platform;
   @override
   State<_AddPlatformSheet> createState() => _AddPlatformSheetState();
 }
 
 class _AddPlatformSheetState extends State<_AddPlatformSheet> {
-  final _name = TextEditingController();
-  final _package = TextEditingController();
-  final _link = TextEditingController();
+  late final _name = TextEditingController(text: widget.platform?.name ?? '');
+  late final _package = TextEditingController(
+    text: widget.platform?.packageName ?? '',
+  );
+  late final _link = TextEditingController(
+    text: widget.platform?.deepLinkTemplate ?? '',
+  );
   @override
   void dispose() {
     _name.dispose();
@@ -727,8 +794,8 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
               ),
             ),
             const SizedBox(height: 20),
-            const Text(
-              '添加搜索平台',
+            Text(
+              widget.platform == null ? '添加搜索平台' : '编辑搜索平台',
               style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 6),
@@ -859,9 +926,14 @@ class _PlatformGrid extends StatelessWidget {
 }
 
 class _PlatformTile extends StatelessWidget {
-  const _PlatformTile({required this.platform, this.deleteAction});
+  const _PlatformTile({
+    required this.platform,
+    this.deleteAction,
+    this.editAction,
+  });
   final SearchPlatform platform;
   final VoidCallback? deleteAction;
+  final VoidCallback? editAction;
   @override
   Widget build(BuildContext context) => ListTile(
     contentPadding: EdgeInsets.zero,
@@ -875,12 +947,23 @@ class _PlatformTile extends StatelessWidget {
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     ),
+    onTap: editAction,
     trailing: deleteAction == null
         ? const Icon(Icons.lock_outline, size: 18, color: Color(0xFF999999))
-        : IconButton(
-            onPressed: deleteAction,
-            tooltip: '删除',
-            icon: const Icon(Icons.delete_outline),
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              IconButton(
+                onPressed: editAction,
+                tooltip: '编辑',
+                icon: const Icon(Icons.edit_outlined),
+              ),
+              IconButton(
+                onPressed: deleteAction,
+                tooltip: '删除',
+                icon: const Icon(Icons.delete_outline),
+              ),
+            ],
           ),
   );
 }
