@@ -1129,6 +1129,9 @@ class _SearchHomePageState extends State<SearchHomePage> {
   );
 
   Future<void> _openSettings() async {
+    FocusScope.of(context).unfocus();
+    await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+    if (!mounted) return;
     final updated = await Navigator.of(context).push<SearchProfilesResult>(
       MaterialPageRoute(
         builder: (_) => SettingsPage(
@@ -1149,6 +1152,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
       await _persistProfiles();
     }
     await _loadAiSettings();
+    _requestFocusAndKeyboard();
   }
 
   @override
@@ -1393,12 +1397,25 @@ class _SettingsPageState extends State<SettingsPage> {
   late ThemeMode _selectedTheme = widget.themeMode;
   late PlatformDisplayMode _selectedDisplayMode = widget.displayMode;
 
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _hideKeyboard());
+  }
+
+  Future<void> _hideKeyboard() async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
+  }
+
   void _setTheme(ThemeMode mode) {
     setState(() => _selectedTheme = mode);
     widget.onThemeChanged(mode);
   }
 
   Future<void> _openSearchConfig() async {
+    await _hideKeyboard();
+    if (!mounted) return;
     final result = await Navigator.of(context).push<SearchProfilesResult>(
       MaterialPageRoute(
         builder: (_) => SearchConfigurationPage(
@@ -1413,11 +1430,17 @@ class _SettingsPageState extends State<SettingsPage> {
         _activeProfileId = result.activeProfileId;
       });
     }
+    await _hideKeyboard();
   }
 
-  Future<void> _openAiSettings() => Navigator.of(
-    context,
-  ).push(MaterialPageRoute(builder: (_) => const AiSettingsPage()));
+  Future<void> _openAiSettings() async {
+    await _hideKeyboard();
+    if (!mounted) return;
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const AiSettingsPage()));
+    await _hideKeyboard();
+  }
 
   Future<void> _selectDisplayMode() async {
     final selected = await showModalBottomSheet<PlatformDisplayMode>(
