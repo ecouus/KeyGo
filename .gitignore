@@ -1,6 +1,15 @@
-# Flutter and Android build output
+# Dart and Flutter generated files
 .dart_tool/
+.packages
+.pub/
+.pub-cache/
+.flutter-plugins
 .flutter-plugins-dependencies
+coverage/
+**/doc/api/
+**/ios/Flutter/.last_build_id
+
+# Flutter and Android build output
 .idea/
 .vscode/
 build/
@@ -8,12 +17,27 @@ build/
 android/.gradle/
 android/local.properties
 
-# Generated and local operating-system files
+# Generated, editor, and operating-system files
 *.iml
+*.log
+*.tmp
+*.swp
+*~
 .DS_Store
 
-# APK artifacts are archived locally in releases/, not tracked by Git.
+# Local environment and secret overrides
+.env
+.env.*
+!.env.example
+
+# Release artifacts are archived locally or attached to GitHub Releases.
 *.apk
+*.aab
+*.ipa
+*.symbols
+*.mapping
 releases/
+
+# Local image-generation intermediates
 assets/seekly-icon-chroma.png
 assets/keygo-logo-chroma.png
