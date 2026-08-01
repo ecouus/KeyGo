@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.content.pm.PackageManager
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import io.flutter.embedding.android.FlutterActivity
@@ -30,6 +31,15 @@ class MainActivity : FlutterActivity() {
                             return@setMethodCallHandler
                         }
                         result.success(openAppSearch(packageName, deepLink))
+                    }
+                    "diagnoseSearch" -> {
+                        val packageName = call.argument<String>("packageName")
+                        val deepLink = call.argument<String>("deepLink")
+                        if (packageName.isNullOrBlank() || deepLink.isNullOrBlank()) {
+                            result.error("INVALID_ARGUMENT", "Missing app launch data", null)
+                            return@setMethodCallHandler
+                        }
+                        result.success(diagnoseSearch(packageName, deepLink))
                     }
                     "openUri" -> {
                         val uri = call.argument<String>("uri")
@@ -57,6 +67,33 @@ class MainActivity : FlutterActivity() {
             val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return "notInstalled"
             try { startActivity(launchIntent); "home" } catch (_: ActivityNotFoundException) { "error" }
         }
+    }
+
+    private fun diagnoseSearch(packageName: String, deepLink: String): Map<String, Any> {
+        val installed = try {
+            packageManager.getApplicationInfo(packageName, 0)
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (!installed) return mapOf(
+            "status" to "notInstalled",
+            "installed" to false,
+            "deepLinkSupported" to false
+        )
+
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+            setPackage(packageName)
+        }
+        val supported = packageManager.queryIntentActivities(
+            intent,
+            PackageManager.MATCH_DEFAULT_ONLY
+        ).isNotEmpty()
+        return mapOf(
+            "status" to if (supported) "ready" else "homeOnly",
+            "installed" to true,
+            "deepLinkSupported" to supported
+        )
     }
 
     private fun openUri(uri: String): Boolean = try {

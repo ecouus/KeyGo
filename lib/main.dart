@@ -90,12 +90,13 @@ class AiSettingsStore {
 }
 
 class AiClient {
-  static String _endpoint(String apiUrl) {
+  static String _responsesEndpoint(String apiUrl) {
     final normalized = apiUrl.trim().replaceFirst(RegExp(r'/+$'), '');
-    if (normalized.endsWith('/chat/completions')) return normalized;
-    return normalized.endsWith('/v1')
-        ? '$normalized/chat/completions'
-        : '$normalized/v1/chat/completions';
+    final base = normalized.replaceFirst(
+      RegExp(r'/(chat/completions|responses)$'),
+      '',
+    );
+    return base.endsWith('/v1') ? '$base/responses' : '$base/v1/responses';
   }
 
   static String _modelsEndpoint(String apiUrl) {
@@ -141,94 +142,146 @@ class AiClient {
       ..sort();
   }
 
-  static List<Map<String, String>> _messages(
-    AiSettings settings,
-    String question, {
-    List<Map<String, String>> history = const [],
-  }) {
-    final now = DateTime.now().toIso8601String().split('T').first;
-    return [
-      {
-        'role': 'system',
-        'content':
-            '${settings.systemPrompt}\n\n当前日期：$now\n联网能力由 API 服务端决定；若服务端未实际联网，必须如实说明。',
-      },
-      ...history,
-      {'role': 'user', 'content': question},
-    ];
-  }
-
   static Future<void> test(AiSettings settings, String key) async {
     final response = await http
         .post(
-          Uri.parse(_endpoint(settings.apiUrl)),
+          Uri.parse(_responsesEndpoint(settings.apiUrl)),
           headers: {
             'Content-Type': 'application/json',
             'Authorization': 'Bearer $key',
           },
           body: jsonEncode({
             'model': settings.model,
-            'messages': _messages(settings, 'Reply with OK.'),
-            'max_tokens': 8,
+            'instructions': settings.systemPrompt,
+            'input': '搜索 OpenAI 官方网站并只回复 OK。',
+            'tools': [
+              {'type': 'web_search'},
+            ],
+            'tool_choice': 'required',
+            'max_output_tokens': 32,
           }),
         )
-        .timeout(const Duration(seconds: 20));
+        .timeout(const Duration(seconds: 30));
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw StateError(_serverError(response));
+      throw StateError(
+        '${_serverError(response)}；该接口或模型可能不支持 Responses API web_search',
+      );
     }
   }
+}
 
-  static Stream<String> streamAnswer(
+class AiRequestCancelled implements Exception {
+  const AiRequestCancelled();
+}
+
+class AiRequest {
+  final http.Client _client = http.Client();
+  bool _cancelled = false;
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    _client.close();
+  }
+
+  Stream<String> streamAnswer(
     AiSettings settings,
     String key,
     String question,
     List<Map<String, String>> history,
   ) async* {
-    final client = http.Client();
+    final now = DateTime.now().toIso8601String().split('T').first;
+    final request =
+        http.Request(
+            'POST',
+            Uri.parse(AiClient._responsesEndpoint(settings.apiUrl)),
+          )
+          ..headers.addAll({
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $key',
+            'Accept': 'text/event-stream',
+          })
+          ..body = jsonEncode({
+            'model': settings.model,
+            'instructions':
+                '${settings.systemPrompt}\n\n当前日期：$now\n必须使用网页搜索并提供真实来源。',
+            'input': [
+              ...history,
+              {'role': 'user', 'content': question},
+            ],
+            'tools': [
+              {'type': 'web_search'},
+            ],
+            'tool_choice': 'required',
+            'include': ['web_search_call.action.sources'],
+            'stream': true,
+          });
+
     try {
-      final request =
-          http.Request('POST', Uri.parse(_endpoint(settings.apiUrl)))
-            ..headers.addAll({
-              'Content-Type': 'application/json',
-              'Authorization': 'Bearer $key',
-              'Accept': 'text/event-stream',
-            })
-            ..body = jsonEncode({
-              'model': settings.model,
-              'messages': _messages(settings, question, history: history),
-              'stream': true,
-            });
-      final response = await client
+      final response = await _client
           .send(request)
           .timeout(const Duration(seconds: 30));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         final body = await response.stream.bytesToString();
         throw StateError(
-          _serverError(http.Response(body, response.statusCode)),
+          '${AiClient._serverError(http.Response(body, response.statusCode))}；该接口或模型可能不支持 Responses API web_search',
         );
       }
+      final sources = <String, String>{};
       await for (final line
           in response.stream
               .transform(utf8.decoder)
               .transform(const LineSplitter())) {
+        if (_cancelled) throw const AiRequestCancelled();
         if (!line.startsWith('data:')) continue;
         final data = line.substring(5).trim();
         if (data == '[DONE]') break;
         try {
-          final json = jsonDecode(data) as Map<String, dynamic>;
-          final choices = json['choices'] as List?;
-          final delta = choices?.isEmpty ?? true
-              ? null
-              : (choices!.first as Map<String, dynamic>)['delta']
-                    as Map<String, dynamic>?;
-          final content = delta?['content'];
-          if (content is String && content.isNotEmpty) yield content;
+          final event = jsonDecode(data) as Map<String, dynamic>;
+          if (event['type'] == 'response.output_text.delta') {
+            final delta = event['delta'];
+            if (delta is String && delta.isNotEmpty) yield delta;
+          }
+          if (event['type'] == 'response.completed') {
+            _collectSources(event['response'], sources);
+          }
         } catch (_) {
-          // Ignore non-content SSE events without exposing configuration data.
+          // Ignore non-text SSE events without exposing configuration data.
         }
       }
+      if (sources.isNotEmpty) {
+        yield '\n\n### 来源\n${sources.entries.map((item) => '- [${_escapeTitle(item.value)}](${item.key})').join('\n')}';
+      }
+    } on AiRequestCancelled {
+      rethrow;
+    } catch (_) {
+      if (_cancelled) throw const AiRequestCancelled();
+      rethrow;
     } finally {
-      client.close();
+      _client.close();
+    }
+  }
+
+  static String _escapeTitle(String title) =>
+      title.replaceAll('[', '［').replaceAll(']', '］').replaceAll('\n', ' ');
+
+  static void _collectSources(dynamic value, Map<String, String> sources) {
+    if (value is List) {
+      for (final item in value) {
+        _collectSources(item, sources);
+      }
+      return;
+    }
+    if (value is! Map) return;
+    final url = value['url'];
+    if (url is String && Uri.tryParse(url)?.hasScheme == true) {
+      final title = value['title'];
+      sources[url] = title is String && title.trim().isNotEmpty
+          ? title.trim()
+          : Uri.parse(url).host;
+    }
+    for (final child in value.values) {
+      _collectSources(child, sources);
     }
   }
 }
@@ -495,6 +548,83 @@ const _defaultPlatforms = <SearchPlatform>[
   ),
 ];
 
+class SearchProfile {
+  const SearchProfile({
+    required this.id,
+    required this.name,
+    required this.platforms,
+  });
+
+  final String id;
+  final String name;
+  final List<SearchPlatform> platforms;
+
+  SearchProfile copyWith({String? name, List<SearchPlatform>? platforms}) =>
+      SearchProfile(
+        id: id,
+        name: name ?? this.name,
+        platforms: platforms ?? this.platforms,
+      );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'name': name,
+    'platforms': platforms.map((item) => item.toJson()).toList(),
+  };
+
+  factory SearchProfile.fromJson(Map<String, dynamic> json) => SearchProfile(
+    id: json['id'] as String,
+    name: json['name'] as String,
+    platforms: (json['platforms'] as List)
+        .map((item) => SearchPlatform.fromJson(item as Map<String, dynamic>))
+        .toList(),
+  );
+}
+
+class SearchProfilesResult {
+  const SearchProfilesResult({
+    required this.profiles,
+    required this.activeProfileId,
+  });
+  final List<SearchProfile> profiles;
+  final String activeProfileId;
+}
+
+List<SearchProfile> _initialProfiles(List<SearchPlatform> platforms) {
+  List<SearchPlatform> matching(Set<String> packages) => platforms
+      .where((item) => packages.contains(item.packageName))
+      .map((item) => item.copyWith(isEnabled: true))
+      .toList();
+
+  return [
+    SearchProfile(id: 'all', name: '全部', platforms: [...platforms]),
+    SearchProfile(
+      id: 'content',
+      name: '内容',
+      platforms: matching({
+        'com.xingin.xhs',
+        'tv.danmaku.bili',
+        'com.ss.android.ugc.aweme',
+        'com.sina.weibo',
+      }),
+    ),
+    SearchProfile(
+      id: 'shopping',
+      name: '购物',
+      platforms: matching({
+        'com.taobao.taobao',
+        'com.jingdong.app.mall',
+        'com.xunmeng.pinduoduo',
+      }),
+    ),
+    SearchProfile(
+      id: 'local',
+      name: '本地生活',
+      platforms: matching({'com.sankuai.meituan'}),
+    ),
+  ];
+}
+
 class SearchHomePage extends StatefulWidget {
   const SearchHomePage({
     super.key,
@@ -517,7 +647,8 @@ class _SearchHomePageState extends State<SearchHomePage> {
   final _focusNode = FocusNode();
   String _keyword = '';
   List<String> _history = [];
-  List<SearchPlatform> _configuredPlatforms = [..._defaultPlatforms];
+  List<SearchProfile> _profiles = _initialProfiles(_defaultPlatforms);
+  String _activeProfileId = 'all';
   bool _opening = false;
   bool _aiMode = false;
   AiSettings _aiSettings = AiSettings.defaults;
@@ -525,10 +656,16 @@ class _SearchHomePageState extends State<SearchHomePage> {
   String _aiAnswer = '';
   String? _aiError;
   bool _aiLoading = false;
+  AiRequest? _aiRequest;
   final List<Map<String, String>> _aiConversation = [];
 
+  SearchProfile get _activeProfile => _profiles.firstWhere(
+    (profile) => profile.id == _activeProfileId,
+    orElse: () => _profiles.first,
+  );
+
   List<SearchPlatform> get _platforms =>
-      _configuredPlatforms.where((platform) => platform.isEnabled).toList();
+      _activeProfile.platforms.where((platform) => platform.isEnabled).toList();
 
   @override
   void initState() {
@@ -578,23 +715,30 @@ class _SearchHomePageState extends State<SearchHomePage> {
     });
     _controller.clear();
     var completed = false;
+    final request = AiRequest();
+    _aiRequest = request;
     try {
-      await for (final token in AiClient.streamAnswer(
+      await for (final token in request.streamAnswer(
         _aiSettings,
         _aiKey,
         question,
         List<Map<String, String>>.from(_aiConversation),
       )) {
-        if (!mounted) return;
+        if (!mounted || _aiRequest != request) return;
         setState(() => _aiAnswer += token);
       }
       completed = true;
+    } on AiRequestCancelled {
+      // The user explicitly stopped or closed this request.
     } catch (error) {
-      if (mounted) setState(() => _aiError = 'AI 请求失败：$error');
+      if (mounted && _aiRequest == request) {
+        setState(() => _aiError = 'AI 请求失败：$error');
+      }
     } finally {
-      if (mounted) {
+      if (mounted && _aiRequest == request) {
         setState(() {
           _aiLoading = false;
+          _aiRequest = null;
           if (completed && _aiAnswer.isNotEmpty) {
             _aiConversation.addAll([
               {'role': 'user', 'content': question},
@@ -604,6 +748,12 @@ class _SearchHomePageState extends State<SearchHomePage> {
         });
       }
     }
+  }
+
+  void _stopAiRequest() {
+    _aiRequest?.cancel();
+    _aiRequest = null;
+    if (mounted) setState(() => _aiLoading = false);
   }
 
   Future<void> _openAiSource() async {
@@ -638,12 +788,15 @@ class _SearchHomePageState extends State<SearchHomePage> {
     }
   }
 
-  void _closeAiAnswer() => setState(() {
-    _aiMode = false;
-    _aiAnswer = '';
-    _aiError = null;
-    _aiConversation.clear();
-  });
+  void _closeAiAnswer() {
+    _stopAiRequest();
+    setState(() {
+      _aiMode = false;
+      _aiAnswer = '';
+      _aiError = null;
+      _aiConversation.clear();
+    });
+  }
 
   void _startAiSearch() {
     if (_controller.text.trim().isEmpty) return;
@@ -658,6 +811,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
 
   @override
   void dispose() {
+    _aiRequest?.cancel();
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -676,6 +830,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
   Future<void> _loadLocalData() async {
     try {
       final prefs = await SharedPreferences.getInstance();
+      final profilesRaw = prefs.getString('search_profiles_v1');
       final raw = prefs.getString('search_platforms');
       final legacyRaw = prefs.getString('custom_platforms');
       final configured = raw == null
@@ -705,22 +860,47 @@ class _SearchHomePageState extends State<SearchHomePage> {
         ),
         chatGpt ?? _defaultPlatforms.last,
       ];
+      final decodedProfiles = profilesRaw == null
+          ? _initialProfiles(platforms)
+          : (jsonDecode(profilesRaw) as List)
+                .map(
+                  (item) =>
+                      SearchProfile.fromJson(item as Map<String, dynamic>),
+                )
+                .where((profile) => profile.platforms.isNotEmpty)
+                .toList();
+      final profiles = decodedProfiles.isEmpty
+          ? _initialProfiles(platforms)
+          : decodedProfiles;
+      final savedActive = prefs.getString('active_search_profile');
+      final active = profiles.any((profile) => profile.id == savedActive)
+          ? savedActive!
+          : profiles.first.id;
       if (mounted) {
         setState(() {
           _history = prefs.getStringList('search_history') ?? [];
-          _configuredPlatforms = platforms;
+          _profiles = profiles;
+          _activeProfileId = active;
         });
       }
     } catch (_) {}
   }
 
-  Future<void> _persistPlatforms() async {
+  Future<void> _persistProfiles() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      'search_platforms',
-      jsonEncode(_configuredPlatforms.map((e) => e.toJson()).toList()),
+      'search_profiles_v1',
+      jsonEncode(_profiles.map((profile) => profile.toJson()).toList()),
     );
+    await prefs.setString('active_search_profile', _activeProfileId);
+    await prefs.remove('search_platforms');
     await prefs.remove('custom_platforms');
+  }
+
+  Future<void> _selectProfile(String profileId) async {
+    if (!_profiles.any((profile) => profile.id == profileId)) return;
+    setState(() => _activeProfileId = profileId);
+    await _persistProfiles();
   }
 
   Future<void> _saveSearch(String keyword) async {
@@ -862,10 +1042,11 @@ class _SearchHomePageState extends State<SearchHomePage> {
   );
 
   Future<void> _openSettings() async {
-    final updated = await Navigator.of(context).push<List<SearchPlatform>>(
+    final updated = await Navigator.of(context).push<SearchProfilesResult>(
       MaterialPageRoute(
         builder: (_) => SettingsPage(
-          platforms: _configuredPlatforms,
+          profiles: _profiles,
+          activeProfileId: _activeProfileId,
           themeMode: widget.themeMode,
           displayMode: widget.displayMode,
           onThemeChanged: widget.onThemeChanged,
@@ -874,8 +1055,11 @@ class _SearchHomePageState extends State<SearchHomePage> {
       ),
     );
     if (updated != null && mounted) {
-      setState(() => _configuredPlatforms = updated);
-      await _persistPlatforms();
+      setState(() {
+        _profiles = updated.profiles;
+        _activeProfileId = updated.activeProfileId;
+      });
+      await _persistProfiles();
     }
     await _loadAiSettings();
   }
@@ -920,19 +1104,76 @@ class _SearchHomePageState extends State<SearchHomePage> {
                       ),
                     ],
                   ),
-                  Container(
-                    width: 38,
-                    height: 38,
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest,
-                      shape: BoxShape.circle,
-                    ),
-                    child: IconButton(
-                      tooltip: '设置',
-                      onPressed: _openSettings,
-                      icon: const Icon(LucideIcons.settings, size: 20),
-                      color: colors.onSurface,
-                    ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      PopupMenuButton<String>(
+                        tooltip: '切换搜索配置',
+                        onSelected: _selectProfile,
+                        itemBuilder: (_) => _profiles
+                            .map(
+                              (profile) => PopupMenuItem(
+                                value: profile.id,
+                                child: Row(
+                                  children: [
+                                    if (profile.id == _activeProfileId)
+                                      const Padding(
+                                        padding: EdgeInsets.only(right: 8),
+                                        child: Icon(
+                                          LucideIcons.check,
+                                          size: 16,
+                                        ),
+                                      ),
+                                    Text(profile.name),
+                                  ],
+                                ),
+                              ),
+                            )
+                            .toList(),
+                        child: Container(
+                          height: 38,
+                          constraints: const BoxConstraints(maxWidth: 96),
+                          padding: const EdgeInsets.symmetric(horizontal: 12),
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(19),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  _activeProfile.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              const Icon(LucideIcons.chevronDown, size: 14),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Container(
+                        width: 38,
+                        height: 38,
+                        decoration: BoxDecoration(
+                          color: colors.surfaceContainerHighest,
+                          shape: BoxShape.circle,
+                        ),
+                        child: IconButton(
+                          tooltip: '设置',
+                          onPressed: _openSettings,
+                          icon: const Icon(LucideIcons.settings, size: 20),
+                          color: colors.onSurface,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -947,6 +1188,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         onOpenSource: _openAiSource,
                         onOpenLink: _openAiUrl,
                         onClose: _closeAiAnswer,
+                        onStop: _stopAiRequest,
                       )
                     : _keyword.isEmpty
                     ? const _EmptyState()
@@ -1041,13 +1283,15 @@ class _SearchHomePageState extends State<SearchHomePage> {
 class SettingsPage extends StatefulWidget {
   const SettingsPage({
     super.key,
-    required this.platforms,
+    required this.profiles,
+    required this.activeProfileId,
     required this.themeMode,
     required this.displayMode,
     required this.onThemeChanged,
     required this.onDisplayModeChanged,
   });
-  final List<SearchPlatform> platforms;
+  final List<SearchProfile> profiles;
+  final String activeProfileId;
   final ThemeMode themeMode;
   final PlatformDisplayMode displayMode;
   final ValueChanged<ThemeMode> onThemeChanged;
@@ -1058,7 +1302,8 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   static const _channel = MethodChannel('aggregate_search/app_launcher');
-  late List<SearchPlatform> _platforms = [...widget.platforms];
+  late List<SearchProfile> _profiles = [...widget.profiles];
+  late String _activeProfileId = widget.activeProfileId;
   late ThemeMode _selectedTheme = widget.themeMode;
   late PlatformDisplayMode _selectedDisplayMode = widget.displayMode;
 
@@ -1068,12 +1313,20 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   Future<void> _openSearchConfig() async {
-    final result = await Navigator.of(context).push<List<SearchPlatform>>(
+    final result = await Navigator.of(context).push<SearchProfilesResult>(
       MaterialPageRoute(
-        builder: (_) => SearchConfigurationPage(platforms: _platforms),
+        builder: (_) => SearchConfigurationPage(
+          profiles: _profiles,
+          activeProfileId: _activeProfileId,
+        ),
       ),
     );
-    if (result != null) setState(() => _platforms = result);
+    if (result != null) {
+      setState(() {
+        _profiles = result.profiles;
+        _activeProfileId = result.activeProfileId;
+      });
+    }
   }
 
   Future<void> _openAiSettings() => Navigator.of(
@@ -1114,7 +1367,13 @@ class _SettingsPageState extends State<SettingsPage> {
     canPop: false,
     onPopInvokedWithResult: (didPop, _) {
       if (!didPop) {
-        Navigator.of(context).removeRoute(ModalRoute.of(context)!, _platforms);
+        Navigator.of(context).removeRoute(
+          ModalRoute.of(context)!,
+          SearchProfilesResult(
+            profiles: _profiles,
+            activeProfileId: _activeProfileId,
+          ),
+        );
       }
     },
     child: Scaffold(
@@ -1192,7 +1451,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 _SettingsRow(
                   icon: LucideIcons.listFilter,
                   title: '搜索配置',
-                  subtitle: '已配置 ${_platforms.length} 个平台',
+                  subtitle:
+                      '${_profiles.length} 套 · ${_profiles.firstWhere((item) => item.id == _activeProfileId).name}',
                   onTap: _openSearchConfig,
                 ),
               ],
@@ -1257,15 +1517,168 @@ class _SettingsPageState extends State<SettingsPage> {
 }
 
 class SearchConfigurationPage extends StatefulWidget {
-  const SearchConfigurationPage({super.key, required this.platforms});
-  final List<SearchPlatform> platforms;
+  const SearchConfigurationPage({
+    super.key,
+    required this.profiles,
+    required this.activeProfileId,
+  });
+  final List<SearchProfile> profiles;
+  final String activeProfileId;
   @override
   State<SearchConfigurationPage> createState() =>
       _SearchConfigurationPageState();
 }
 
 class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
-  late final List<SearchPlatform> _platforms = [...widget.platforms];
+  static const _channel = MethodChannel('aggregate_search/app_launcher');
+  late final List<SearchProfile> _profiles = [...widget.profiles];
+  late String _activeProfileId = widget.activeProfileId;
+
+  SearchProfile get _activeProfile => _profiles.firstWhere(
+    (profile) => profile.id == _activeProfileId,
+    orElse: () => _profiles.first,
+  );
+
+  List<SearchPlatform> get _platforms => _activeProfile.platforms;
+
+  void _finish() => Navigator.pop(
+    context,
+    SearchProfilesResult(
+      profiles: _profiles,
+      activeProfileId: _activeProfileId,
+    ),
+  );
+
+  Future<String?> _askProfileName({String initial = ''}) async {
+    final controller = TextEditingController(text: initial);
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(initial.isEmpty ? '新增搜索配置' : '重命名搜索配置'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          maxLength: 12,
+          decoration: const InputDecoration(hintText: '例如：学习、旅行'),
+          onSubmitted: (value) {
+            if (value.trim().isNotEmpty) Navigator.pop(context, value.trim());
+          },
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final value = controller.text.trim();
+              if (value.isNotEmpty) Navigator.pop(context, value);
+            },
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    return name;
+  }
+
+  Future<void> _addProfile() async {
+    final name = await _askProfileName();
+    if (name == null || !mounted) return;
+    final profile = SearchProfile(
+      id: 'profile_${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+      platforms: [..._activeProfile.platforms],
+    );
+    setState(() {
+      _profiles.add(profile);
+      _activeProfileId = profile.id;
+    });
+  }
+
+  Future<void> _renameProfile() async {
+    final name = await _askProfileName(initial: _activeProfile.name);
+    if (name == null || !mounted) return;
+    final index = _profiles.indexWhere((item) => item.id == _activeProfileId);
+    setState(() => _profiles[index] = _profiles[index].copyWith(name: name));
+  }
+
+  Future<void> _deleteProfile() async {
+    if (_profiles.length == 1) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('至少需要保留一套搜索配置')));
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('删除“${_activeProfile.name}”？'),
+        content: const Text('其中的平台顺序和开关状态也会一起删除。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _profiles.removeWhere((item) => item.id == _activeProfileId);
+      _activeProfileId = _profiles.first.id;
+    });
+  }
+
+  Future<void> _diagnose(SearchPlatform platform) async {
+    Map<dynamic, dynamic>? result;
+    try {
+      result = await _channel
+          .invokeMapMethod<dynamic, dynamic>('diagnoseSearch', {
+            'packageName': platform.packageName,
+            'deepLink': platform.buildDeepLink('KeyGo测试'),
+          });
+    } catch (_) {}
+    if (!mounted) return;
+    final status = result?['status'];
+    final (title, message, icon) = switch (status) {
+      'ready' => (
+        '跳转正常',
+        '${platform.name}已安装，并且当前搜索链接可被应用接收。',
+        LucideIcons.circleCheck,
+      ),
+      'homeOnly' => (
+        '仅能打开首页',
+        '${platform.name}已安装，但当前搜索链接没有匹配页面，建议更新 URL Scheme。',
+        LucideIcons.triangleAlert,
+      ),
+      'notInstalled' => (
+        '应用未安装',
+        '设备上没有检测到${platform.name}。',
+        LucideIcons.circleX,
+      ),
+      _ => ('诊断失败', '暂时无法读取${platform.name}的跳转状态。', LucideIcons.circleAlert),
+    };
+    await showDialog<void>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: Icon(icon),
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('知道了'),
+          ),
+        ],
+      ),
+    );
+  }
 
   Future<void> _addOrEdit({SearchPlatform? platform, int? index}) async {
     final item = await showModalBottomSheet<SearchPlatform>(
@@ -1290,92 +1703,125 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
     appBar: AppBar(
       backgroundColor: Theme.of(context).colorScheme.surface,
       surfaceTintColor: Colors.transparent,
+      leading: BackButton(onPressed: _finish),
       title: const Text('搜索配置', style: TextStyle(fontWeight: FontWeight.w800)),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, _platforms),
-          child: const Text('完成'),
+        PopupMenuButton<String>(
+          tooltip: '配置操作',
+          onSelected: (value) {
+            if (value == 'rename') _renameProfile();
+            if (value == 'delete') _deleteProfile();
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'rename', child: Text('重命名当前配置')),
+            PopupMenuItem(value: 'delete', child: Text('删除当前配置')),
+          ],
         ),
+        TextButton(onPressed: _finish, child: const Text('完成')),
       ],
     ),
-    body: ReorderableListView.builder(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-      itemCount: _platforms.length,
-      buildDefaultDragHandles: false,
-      onReorderItem: (oldIndex, newIndex) => setState(() {
-        final item = _platforms.removeAt(oldIndex);
-        _platforms.insert(newIndex, item);
-      }),
-      footer: Padding(
-        padding: const EdgeInsets.only(top: 10),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(18),
-          onTap: _addOrEdit,
-          child: Container(
-            height: 68,
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surface,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(
-                color: Theme.of(context).colorScheme.outlineVariant,
-              ),
-            ),
-            child: Row(
-              children: [
-                const SizedBox(width: 20),
-                Container(
-                  width: 40,
-                  height: 40,
-                  decoration: BoxDecoration(
-                    color: Theme.of(
-                      context,
-                    ).colorScheme.surfaceContainerHighest,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(
-                    LucideIcons.plus,
-                    size: 21,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
+    body: Column(
+      children: [
+        SizedBox(
+          height: 54,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+            children: [
+              for (final profile in _profiles) ...[
+                ChoiceChip(
+                  label: Text(profile.name),
+                  selected: profile.id == _activeProfileId,
+                  onSelected: (_) =>
+                      setState(() => _activeProfileId = profile.id),
                 ),
-                const SizedBox(width: 14),
-                Text(
-                  '添加平台',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
+                const SizedBox(width: 8),
               ],
-            ),
+              ActionChip(
+                avatar: const Icon(LucideIcons.plus, size: 16),
+                label: const Text('新增'),
+                onPressed: _addProfile,
+              ),
+            ],
           ),
         ),
-      ),
-      itemBuilder: (context, index) {
-        final platform = _platforms[index];
-        return Card(
-          key: ValueKey('${platform.packageName}-$index'),
-          elevation: 0,
-          color: Theme.of(context).colorScheme.surface,
-          surfaceTintColor: Colors.transparent,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: BorderSide(
-              color: Theme.of(context).colorScheme.outlineVariant,
+        Expanded(
+          child: ReorderableListView.builder(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+            itemCount: _platforms.length,
+            buildDefaultDragHandles: false,
+            onReorderItem: (oldIndex, newIndex) => setState(() {
+              final item = _platforms.removeAt(oldIndex);
+              _platforms.insert(newIndex, item);
+            }),
+            footer: Padding(
+              padding: const EdgeInsets.only(top: 10),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: _addOrEdit,
+                child: Container(
+                  height: 68,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surface,
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(
+                      color: Theme.of(context).colorScheme.outlineVariant,
+                    ),
+                  ),
+                  child: const Row(
+                    children: [
+                      SizedBox(width: 20),
+                      CircleAvatar(
+                        radius: 20,
+                        child: Icon(LucideIcons.plus, size: 21),
+                      ),
+                      SizedBox(width: 14),
+                      Text(
+                        '添加平台',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             ),
+            itemBuilder: (context, index) {
+              final platform = _platforms[index];
+              return Card(
+                key: ValueKey(
+                  '$_activeProfileId-${platform.packageName}-$index',
+                ),
+                elevation: 0,
+                color: Theme.of(context).colorScheme.surface,
+                surfaceTintColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(18),
+                  side: BorderSide(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                  ),
+                ),
+                child: _PlatformTile(
+                  platform: platform,
+                  reorderIndex: index,
+                  onEnabledChanged: (isEnabled) => setState(
+                    () => _platforms[index] = platform.copyWith(
+                      isEnabled: isEnabled,
+                    ),
+                  ),
+                  editAction: () =>
+                      _addOrEdit(platform: platform, index: index),
+                  deleteAction: () =>
+                      setState(() => _platforms.removeAt(index)),
+                  diagnoseAction: () => _diagnose(platform),
+                ),
+              );
+            },
           ),
-          child: _PlatformTile(
-            platform: platform,
-            reorderIndex: index,
-            onEnabledChanged: (isEnabled) => setState(
-              () => _platforms[index] = platform.copyWith(isEnabled: isEnabled),
-            ),
-            editAction: () => _addOrEdit(platform: platform, index: index),
-            deleteAction: () => setState(() => _platforms.removeAt(index)),
-          ),
-        );
-      },
+        ),
+      ],
     ),
   );
 }
@@ -2139,12 +2585,14 @@ class _PlatformTile extends StatelessWidget {
     this.editAction,
     this.reorderIndex,
     this.onEnabledChanged,
+    this.diagnoseAction,
   });
   final SearchPlatform platform;
   final VoidCallback? deleteAction;
   final VoidCallback? editAction;
   final int? reorderIndex;
   final ValueChanged<bool>? onEnabledChanged;
+  final VoidCallback? diagnoseAction;
   @override
   Widget build(BuildContext context) => ListTile(
     contentPadding: const EdgeInsets.only(left: 18, right: 8),
@@ -2190,10 +2638,12 @@ class _PlatformTile extends StatelessWidget {
               PopupMenuButton<String>(
                 tooltip: '更多操作',
                 onSelected: (value) {
+                  if (value == 'diagnose') diagnoseAction?.call();
                   if (value == 'edit') editAction?.call();
                   if (value == 'delete') deleteAction?.call();
                 },
                 itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'diagnose', child: Text('诊断跳转')),
                   PopupMenuItem(value: 'edit', child: Text('编辑平台')),
                   PopupMenuItem(value: 'delete', child: Text('删除平台')),
                 ],
@@ -2492,7 +2942,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         child: const Text(
-                          'OpenAI 兼容 · Chat Completions',
+                          'OpenAI 兼容 · Responses + Web Search',
                           style: TextStyle(fontSize: 13),
                         ),
                       ),
@@ -2673,6 +3123,7 @@ class _AiAnswerPanel extends StatelessWidget {
     required this.onOpenSource,
     required this.onOpenLink,
     required this.onClose,
+    required this.onStop,
   });
   final String answer;
   final String? error;
@@ -2681,10 +3132,11 @@ class _AiAnswerPanel extends StatelessWidget {
   final VoidCallback onOpenSource;
   final ValueChanged<String> onOpenLink;
   final VoidCallback onClose;
+  final VoidCallback onStop;
 
   @override
   Widget build(BuildContext context) {
-    const status = '联网能力由 API 服务端决定';
+    const status = '实时网页搜索 · 来源由接口返回';
     if (answer.isEmpty && error == null && !isLoading) {
       return Center(
         child: Text(
@@ -2713,10 +3165,10 @@ class _AiAnswerPanel extends StatelessWidget {
                   ),
                   const Spacer(),
                   if (isLoading)
-                    const SizedBox(
-                      width: 14,
-                      height: 14,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                    TextButton.icon(
+                      onPressed: onStop,
+                      icon: const Icon(LucideIcons.square, size: 14),
+                      label: const Text('停止'),
                     ),
                   const SizedBox(width: 4),
                   IconButton(
