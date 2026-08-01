@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_markdown/flutter_markdown.dart';
+import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -14,14 +14,11 @@ void main() => runApp(const SearchLauncherApp());
 
 enum PlatformDisplayMode { compact, list }
 
-enum AiWebMode { nativeWeb, backendSearch, modelOnly }
-
 class AiSettings {
   const AiSettings({
     required this.enabled,
     required this.apiUrl,
     required this.model,
-    required this.webMode,
     required this.systemPrompt,
   });
 
@@ -29,27 +26,23 @@ class AiSettings {
     enabled: false,
     apiUrl: 'https://api.openai.com/v1',
     model: '',
-    webMode: AiWebMode.nativeWeb,
     systemPrompt: _defaultAiPrompt,
   );
 
   final bool enabled;
   final String apiUrl;
   final String model;
-  final AiWebMode webMode;
   final String systemPrompt;
 
   AiSettings copyWith({
     bool? enabled,
     String? apiUrl,
     String? model,
-    AiWebMode? webMode,
     String? systemPrompt,
   }) => AiSettings(
     enabled: enabled ?? this.enabled,
     apiUrl: apiUrl ?? this.apiUrl,
     model: model ?? this.model,
-    webMode: webMode ?? this.webMode,
     systemPrompt: systemPrompt ?? this.systemPrompt,
   );
 }
@@ -65,7 +58,6 @@ class AiSettingsStore {
   static const _enabledKey = 'ai_enabled';
   static const _urlKey = 'ai_api_url';
   static const _modelKey = 'ai_model';
-  static const _webModeKey = 'ai_web_mode';
   static const _promptKey = 'ai_system_prompt';
   static const _secureStorage = FlutterSecureStorage();
 
@@ -77,7 +69,6 @@ class AiSettingsStore {
         enabled: prefs.getBool(_enabledKey) ?? false,
         apiUrl: prefs.getString(_urlKey) ?? AiSettings.defaults.apiUrl,
         model: prefs.getString(_modelKey) ?? '',
-        webMode: AiWebMode.nativeWeb,
         systemPrompt: prefs.getString(_promptKey) ?? _defaultAiPrompt,
       ),
       key,
@@ -90,7 +81,6 @@ class AiSettingsStore {
       prefs.setBool(_enabledKey, settings.enabled),
       prefs.setString(_urlKey, settings.apiUrl),
       prefs.setString(_modelKey, settings.model),
-      prefs.setString(_webModeKey, settings.webMode.name),
       prefs.setString(_promptKey, settings.systemPrompt),
       _secureStorage.write(key: _keyName, value: apiKey),
     ]);
@@ -157,15 +147,11 @@ class AiClient {
     List<Map<String, String>> history = const [],
   }) {
     final now = DateTime.now().toIso8601String().split('T').first;
-    final modeNote = switch (settings.webMode) {
-      AiWebMode.nativeWeb => '联网状态：请求服务端的模型原生联网能力；若服务端未实际联网，必须如实说明。',
-      AiWebMode.backendSearch => '联网状态：请求服务端自身提供的联网搜索能力；若未返回实时来源，必须如实说明。',
-      AiWebMode.modelOnly => '联网状态：未启用实时网页搜索。',
-    };
     return [
       {
         'role': 'system',
-        'content': '${settings.systemPrompt}\n\n当前日期：$now\n$modeNote',
+        'content':
+            '${settings.systemPrompt}\n\n当前日期：$now\n联网能力由 API 服务端决定；若服务端未实际联网，必须如实说明。',
       },
       ...history,
       {'role': 'user', 'content': question},
@@ -956,7 +942,6 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         answer: _aiAnswer,
                         error: _aiError,
                         isLoading: _aiLoading,
-                        webMode: _aiSettings.webMode,
                         onCopy: () =>
                             Clipboard.setData(ClipboardData(text: _aiAnswer)),
                         onOpenSource: _openAiSource,
@@ -1227,7 +1212,7 @@ class _SettingsPageState extends State<SettingsPage> {
             child: _SettingsRow(
               icon: LucideIcons.sparkles,
               title: 'AI 搜索',
-              subtitle: '配置 API、模型与联网方式',
+              subtitle: '配置 API 与模型',
               onTap: _openAiSettings,
             ),
           ),
@@ -2684,7 +2669,6 @@ class _AiAnswerPanel extends StatelessWidget {
     required this.answer,
     required this.error,
     required this.isLoading,
-    required this.webMode,
     required this.onCopy,
     required this.onOpenSource,
     required this.onOpenLink,
@@ -2693,7 +2677,6 @@ class _AiAnswerPanel extends StatelessWidget {
   final String answer;
   final String? error;
   final bool isLoading;
-  final AiWebMode webMode;
   final VoidCallback onCopy;
   final VoidCallback onOpenSource;
   final ValueChanged<String> onOpenLink;
@@ -2701,11 +2684,7 @@ class _AiAnswerPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final status = switch (webMode) {
-      AiWebMode.nativeWeb => '联网能力由 API 服务端决定',
-      AiWebMode.backendSearch => '搜索能力由 API 服务端决定',
-      AiWebMode.modelOnly => '本次回答未进行实时网页搜索',
-    };
+    const status = '联网能力由 API 服务端决定';
     if (answer.isEmpty && error == null && !isLoading) {
       return Center(
         child: Text(

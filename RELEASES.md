@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v2.0.8 | `releases/KeyGo-v2.0.8-arm64-v8a.apk` | Removes all obsolete web-mode settings and wording, and replaces the discontinued Markdown renderer with its maintained successor. |
 | v2.0.7 | `releases/KeyGo-v2.0.7-arm64-v8a.apk` | Removes the separate follow-up button; AI context now persists automatically until the answer view is closed. |
 | v2.0.6 | `releases/KeyGo-v2.0.6-arm64-v8a.apk` | Fixes follow-up focus timing so the keyboard opens reliably, and confirms the return-key submission flow. |
 | v2.0.5 | `releases/KeyGo-v2.0.5-arm64-v8a.apk` | Adds close control for AI answers, blue action buttons, reliable keyboard focus for follow-ups, and multi-turn AI context. |
