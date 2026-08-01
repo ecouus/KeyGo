@@ -31,6 +31,10 @@ class MainActivity : FlutterActivity() {
                         }
                         result.success(openAppSearch(packageName, deepLink))
                     }
+                    "openUri" -> {
+                        val uri = call.argument<String>("uri")
+                        result.success(uri?.let(::openUri) ?: false)
+                    }
                     "getAppIcon" -> result.success(call.argument<String>("packageName")?.let { appIconBytes(it) })
                     else -> result.notImplemented()
                 }
@@ -53,6 +57,13 @@ class MainActivity : FlutterActivity() {
             val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return "notInstalled"
             try { startActivity(launchIntent); "home" } catch (_: ActivityNotFoundException) { "error" }
         }
+    }
+
+    private fun openUri(uri: String): Boolean = try {
+        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(uri)))
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
     }
 
     private fun appIconBytes(packageName: String): ByteArray? = try {

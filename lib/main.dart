@@ -659,6 +659,7 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
+  static const _channel = MethodChannel('aggregate_search/app_launcher');
   late List<SearchPlatform> _platforms = [...widget.platforms];
   late ThemeMode _selectedTheme = widget.themeMode;
   late PlatformDisplayMode _selectedDisplayMode = widget.displayMode;
@@ -686,6 +687,23 @@ class _SettingsPageState extends State<SettingsPage> {
     if (selected != null) {
       setState(() => _selectedDisplayMode = selected);
       widget.onDisplayModeChanged(selected);
+    }
+  }
+
+  Future<void> _openExternal(String uri) async {
+    try {
+      final opened = await _channel.invokeMethod<bool>('openUri', {'uri': uri});
+      if (opened != true && mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('没有找到可打开此链接的应用')));
+      }
+    } on PlatformException {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('打开失败，请稍后重试')));
+      }
     }
   }
 
@@ -774,6 +792,40 @@ class _SettingsPageState extends State<SettingsPage> {
                   title: '搜索配置',
                   subtitle: '已配置 ${_platforms.length} 个平台',
                   onTap: _openSearchConfig,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 25),
+          const Text(
+            '其他',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF8A8A8F),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _SettingsCard(
+            child: Column(
+              children: [
+                _SettingsRow(
+                  icon: LucideIcons.info,
+                  title: '关于 KeyGo',
+                  subtitle: '查看 GitHub 项目主页',
+                  onTap: () => _openExternal('https://github.com/ecouus/KeyGo'),
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(left: 68, right: 18),
+                  child: Divider(height: 1, color: Color(0xFFF0F0F0)),
+                ),
+                _SettingsRow(
+                  icon: LucideIcons.mail,
+                  title: '联系作者',
+                  subtitle: '9929091@gmail.com',
+                  onTap: () => _openExternal(
+                    'mailto:9929091@gmail.com?subject=KeyGo%20Feedback',
+                  ),
                 ),
               ],
             ),
