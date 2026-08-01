@@ -1,0 +1,18 @@
+# Flutter and Android build output
+.dart_tool/
+.flutter-plugins-dependencies
+.idea/
+.vscode/
+build/
+.gradle/
+android/.gradle/
+android/local.properties
+
+# Generated and local operating-system files
+*.iml
+.DS_Store
+
+# APK artifacts are archived locally in releases/, not tracked by Git.
+*.apk
+releases/
+assets/seekly-icon-chroma.png
