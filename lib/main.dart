@@ -515,6 +515,11 @@ class _SearchHomePageState extends State<SearchHomePage> {
       setState(() {
         _aiSettings = settings;
         _aiKey = key;
+        if (!settings.enabled) {
+          _aiMode = false;
+          _aiAnswer = '';
+          _aiError = null;
+        }
       });
     }
   }
@@ -909,33 +914,37 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: _aiMode
-                            ? colors.onSurface
-                            : colors.surfaceContainerHighest,
-                        shape: BoxShape.circle,
-                      ),
-                      child: IconButton(
-                        tooltip: _aiMode ? '退出 AI 搜索' : 'AI 搜索',
-                        onPressed: () => setState(() {
-                          _aiMode = !_aiMode;
-                          _aiError = null;
-                          _aiAnswer = '';
-                        }),
-                        icon: Text(
-                          'AI',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: _aiMode ? colors.surface : colors.onSurface,
+                    if (_aiSettings.enabled) ...[
+                      const SizedBox(width: 6),
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: _aiMode
+                              ? colors.onSurface
+                              : colors.surfaceContainerHighest,
+                          shape: BoxShape.circle,
+                        ),
+                        child: IconButton(
+                          tooltip: _aiMode ? '退出 AI 搜索' : 'AI 搜索',
+                          onPressed: () => setState(() {
+                            _aiMode = !_aiMode;
+                            _aiError = null;
+                            _aiAnswer = '';
+                          }),
+                          icon: Text(
+                            'AI',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              color: _aiMode
+                                  ? colors.surface
+                                  : colors.onSurface,
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                     const SizedBox(width: 6),
                     Container(
                       width: 42,
