@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v1.9.0 | `releases/KeyGo-v1.9.0-动作列表与新图标版.apk` | Makes the action list the default search layout and replaces the launcher icon with the KeyGo wordmark. |
 | v1.8.0 | `releases/KeyGo-v1.8.0-透明毛玻璃浅色版.apk` | Refines light mode into a neutral transparent glass style without gradients or extra colors. |
 | v1.7.4 | `releases/KeyGo-v1.7.4-键盘滚动与紧凑列表版.apk` | Makes the platform area scrollable while the keyboard remains open and compacts the list layout. |
 | v1.7.3 | `releases/KeyGo-v1.7.3-设置栏优化版.apk` | Settings returns and saves platform configuration correctly without a completion button. |

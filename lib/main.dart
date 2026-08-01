@@ -18,7 +18,7 @@ class SearchLauncherApp extends StatefulWidget {
 
 class _SearchLauncherAppState extends State<SearchLauncherApp> {
   ThemeMode _themeMode = ThemeMode.system;
-  PlatformDisplayMode _displayMode = PlatformDisplayMode.cards;
+  PlatformDisplayMode _displayMode = PlatformDisplayMode.list;
 
   @override
   void initState() {
@@ -37,7 +37,7 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
     final displayMode = switch (prefs.getString('platform_display_mode')) {
       'compact' => PlatformDisplayMode.compact,
       'list' => PlatformDisplayMode.list,
-      _ => PlatformDisplayMode.cards,
+      _ => PlatformDisplayMode.list,
     };
     if (mounted) {
       setState(() {
@@ -821,9 +821,9 @@ class _ThemeSegmentLabel extends StatelessWidget {
 
 extension on PlatformDisplayMode {
   String get label => switch (this) {
-    PlatformDisplayMode.cards => '卡片网格（默认）',
+    PlatformDisplayMode.cards => '卡片网格',
     PlatformDisplayMode.compact => '紧凑网格',
-    PlatformDisplayMode.list => '列表',
+    PlatformDisplayMode.list => '动作列表（默认）',
   };
 }
 
@@ -1128,7 +1128,9 @@ class _PlatformGrid extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Text(
-                '选择搜索平台',
+                displayMode == PlatformDisplayMode.list
+                    ? '默认   ${platforms.length}'
+                    : '选择搜索平台',
                 style: Theme.of(context).textTheme.titleLarge?.copyWith(
                   color: colors.onSurface,
                   fontWeight: FontWeight.w800,
@@ -1149,6 +1151,7 @@ class _PlatformGrid extends StatelessWidget {
                         separatorBuilder: (_, _) => const SizedBox(height: 8),
                         itemBuilder: (_, index) => _PlatformListChoice(
                           platform: platforms[index],
+                          keyword: keyword,
                           onTap: () => onSelected(platforms[index]),
                         ),
                       )
@@ -1261,22 +1264,46 @@ class _GlassPanel extends StatelessWidget {
 }
 
 class _PlatformListChoice extends StatelessWidget {
-  const _PlatformListChoice({required this.platform, required this.onTap});
+  const _PlatformListChoice({
+    required this.platform,
+    required this.keyword,
+    required this.onTap,
+  });
   final SearchPlatform platform;
+  final String keyword;
   final VoidCallback onTap;
   @override
   Widget build(BuildContext context) => _GlassPanel(
-    radius: 18,
+    radius: 16,
     child: ListTile(
       dense: true,
-      minVerticalPadding: 4,
-      visualDensity: const VisualDensity(vertical: -3),
-      leading: _AppIcon(platform: platform, size: 34),
-      title: Text(
-        platform.name,
-        style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+      minVerticalPadding: 7,
+      visualDensity: const VisualDensity(vertical: -2),
+      leading: _AppIcon(platform: platform, size: 40),
+      title: RichText(
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        text: TextSpan(
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurface,
+            fontSize: 16,
+          ),
+          children: [
+            const TextSpan(text: '用 '),
+            TextSpan(
+              text: platform.name,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+            const TextSpan(text: ' 搜索 “'),
+            TextSpan(
+              text: keyword,
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+            const TextSpan(text: '”'),
+          ],
+        ),
       ),
-      trailing: const Icon(Icons.arrow_forward_rounded, size: 19),
+      trailing: const Icon(Icons.arrow_forward_rounded, size: 18),
       onTap: onTap,
     ),
   );
