@@ -634,8 +634,9 @@ class _SettingsPageState extends State<SettingsPage> {
       }
     },
     child: Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(
-        backgroundColor: Colors.transparent,
+        backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         titleSpacing: 0,
         title: const Text('设置', style: TextStyle(fontWeight: FontWeight.w800)),
@@ -766,8 +767,9 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.white,
     appBar: AppBar(
-      backgroundColor: Colors.transparent,
+      backgroundColor: Colors.white,
       surfaceTintColor: Colors.transparent,
       title: const Text('搜索配置', style: TextStyle(fontWeight: FontWeight.w800)),
       actions: [
@@ -1142,7 +1144,7 @@ class _PlatformGrid extends StatelessWidget {
           child: Transform.translate(
             offset: Offset(
               0,
-              displayMode == PlatformDisplayMode.list ? -100 : 0,
+              displayMode == PlatformDisplayMode.list ? -45 : 0,
             ),
             child: ConstrainedBox(
               constraints: BoxConstraints(
