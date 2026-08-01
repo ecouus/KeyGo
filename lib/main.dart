@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
@@ -604,9 +605,23 @@ class _SearchHomePageState extends State<SearchHomePage> {
   Future<void> _openAiSource() async {
     final match = RegExp(r'https?://[^\s)\]，]+').firstMatch(_aiAnswer);
     if (match == null) return;
+    await _openAiUrl(match.group(0)!);
+  }
+
+  Future<void> _openAiUrl(String url) async {
     try {
-      await _channel.invokeMethod<bool>('openUri', {'uri': match.group(0)});
+      await _channel.invokeMethod<bool>('openUri', {'uri': url});
     } catch (_) {}
+  }
+
+  void _startAiSearch() {
+    if (_controller.text.trim().isEmpty) return;
+    setState(() {
+      _aiMode = true;
+      _aiError = null;
+      _aiAnswer = '';
+    });
+    _runAiSearch();
   }
 
   @override
@@ -900,6 +915,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         onCopy: () =>
                             Clipboard.setData(ClipboardData(text: _aiAnswer)),
                         onOpenSource: _openAiSource,
+                        onOpenLink: _openAiUrl,
                       )
                     : _keyword.isEmpty
                     ? const _EmptyState()
@@ -908,6 +924,9 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         platforms: _platforms,
                         displayMode: widget.displayMode,
                         onSelected: _open,
+                        onAiSelected: _aiSettings.enabled
+                            ? _startAiSearch
+                            : null,
                       ),
               ),
               Container(
@@ -956,53 +975,6 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         ),
                       ),
                     ),
-                    if (_aiSettings.enabled) ...[
-                      const SizedBox(width: 6),
-                      Container(
-                        width: 42,
-                        height: 42,
-                        decoration: BoxDecoration(
-                          color: _aiMode
-                              ? colors.onSurface
-                              : colors.surfaceContainerHighest,
-                          shape: BoxShape.circle,
-                        ),
-                        child: IconButton(
-                          tooltip: _aiMode ? '退出 AI 搜索' : 'AI 搜索',
-                          onPressed: () {
-                            final question = _controller.text.trim();
-                            if (_aiMode) {
-                              setState(() {
-                                _aiMode = false;
-                                _aiError = null;
-                                _aiAnswer = '';
-                              });
-                              return;
-                            }
-                            setState(() {
-                              _aiMode = true;
-                              _aiError = null;
-                              _aiAnswer = '';
-                            });
-                            if (question.isNotEmpty) {
-                              _runAiSearch();
-                            } else {
-                              _focusNode.requestFocus();
-                            }
-                          },
-                          icon: Text(
-                            'AI',
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800,
-                              color: _aiMode
-                                  ? colors.surface
-                                  : colors.onSurface,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
                     const SizedBox(width: 6),
                     Container(
                       width: 42,
@@ -1783,11 +1755,13 @@ class _PlatformGrid extends StatelessWidget {
     required this.platforms,
     required this.displayMode,
     required this.onSelected,
+    this.onAiSelected,
   });
   final String keyword;
   final List<SearchPlatform> platforms;
   final PlatformDisplayMode displayMode;
   final ValueChanged<SearchPlatform> onSelected;
+  final VoidCallback? onAiSelected;
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -1843,6 +1817,7 @@ class _PlatformGrid extends StatelessWidget {
                             platforms: platforms,
                             keyword: keyword,
                             onSelected: onSelected,
+                            onAiSelected: onAiSelected,
                           )
                         : GridView.builder(
                             shrinkWrap: true,
@@ -1854,13 +1829,23 @@ class _PlatformGrid extends StatelessWidget {
                                   crossAxisSpacing: 8,
                                   childAspectRatio: .78,
                                 ),
-                            itemCount: platforms.length,
-                            itemBuilder: (_, index) => _PlatformGridChoice(
-                              platform: platforms[index],
-                              compact:
-                                  displayMode == PlatformDisplayMode.compact,
-                              onTap: () => onSelected(platforms[index]),
-                            ),
+                            itemCount:
+                                platforms.length +
+                                (onAiSelected == null ? 0 : 1),
+                            itemBuilder: (_, index) {
+                              if (onAiSelected != null && index == 0) {
+                                return _AiGridChoice(onTap: onAiSelected!);
+                              }
+                              final platform =
+                                  platforms[index -
+                                      (onAiSelected == null ? 0 : 1)];
+                              return _PlatformGridChoice(
+                                platform: platform,
+                                compact:
+                                    displayMode == PlatformDisplayMode.compact,
+                                onTap: () => onSelected(platform),
+                              );
+                            },
                           ),
                   ),
                 ],
@@ -1919,6 +1904,38 @@ class _PlatformGridChoice extends StatelessWidget {
   }
 }
 
+class _AiGridChoice extends StatelessWidget {
+  const _AiGridChoice({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(18),
+    onTap: onTap,
+    child: _GlassPanel(
+      radius: 18,
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(LucideIcons.sparkles, size: 34),
+            SizedBox(height: 8),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                'AI 回答',
+                maxLines: 1,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
 class _GlassPanel extends StatelessWidget {
   const _GlassPanel({required this.radius, required this.child});
   final double radius;
@@ -1953,10 +1970,12 @@ class _ActionListPanel extends StatelessWidget {
     required this.platforms,
     required this.keyword,
     required this.onSelected,
+    this.onAiSelected,
   });
   final List<SearchPlatform> platforms;
   final String keyword;
   final ValueChanged<SearchPlatform> onSelected;
+  final VoidCallback? onAiSelected;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1968,6 +1987,56 @@ class _ActionListPanel extends StatelessWidget {
     ),
     child: Column(
       children: [
+        if (onAiSelected != null) ...[
+          InkWell(
+            onTap: onAiSelected,
+            child: SizedBox(
+              height: 56,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.surfaceContainerHighest,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(LucideIcons.sparkles, size: 17),
+                    ),
+                    const SizedBox(width: 13),
+                    const Expanded(
+                      child: Text(
+                        '使用 AI 回答',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      LucideIcons.chevronRight,
+                      size: 17,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 63, right: 16),
+            child: Divider(
+              height: 1,
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+          ),
+        ],
         for (var index = 0; index < platforms.length; index++) ...[
           InkWell(
             onTap: () => onSelected(platforms[index]),
@@ -2573,6 +2642,7 @@ class _AiAnswerPanel extends StatelessWidget {
     required this.onContinue,
     required this.onCopy,
     required this.onOpenSource,
+    required this.onOpenLink,
   });
   final String answer;
   final String? error;
@@ -2581,6 +2651,7 @@ class _AiAnswerPanel extends StatelessWidget {
   final VoidCallback onContinue;
   final VoidCallback onCopy;
   final VoidCallback onOpenSource;
+  final ValueChanged<String> onOpenLink;
 
   @override
   Widget build(BuildContext context) {
@@ -2636,10 +2707,32 @@ class _AiAnswerPanel extends StatelessWidget {
               if (error != null)
                 Text(error!, style: const TextStyle(color: Color(0xFFD14343)))
               else
-                SelectableText(
-                  answer.isEmpty ? '正在生成…' : answer,
-                  style: const TextStyle(fontSize: 15, height: 1.6),
-                ),
+                answer.isEmpty
+                    ? const Text('正在生成…', style: TextStyle(fontSize: 15))
+                    : MarkdownBody(
+                        data: answer,
+                        onTapLink: (_, href, _) {
+                          if (href != null) onOpenLink(href);
+                        },
+                        styleSheet:
+                            MarkdownStyleSheet.fromTheme(
+                              Theme.of(context),
+                            ).copyWith(
+                              p: const TextStyle(fontSize: 15, height: 1.6),
+                              h1: const TextStyle(
+                                fontSize: 23,
+                                fontWeight: FontWeight.w800,
+                              ),
+                              h2: const TextStyle(
+                                fontSize: 19,
+                                fontWeight: FontWeight.w800,
+                              ),
+                              h3: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                      ),
               if (answer.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Wrap(

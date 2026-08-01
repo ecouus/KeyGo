@@ -2,6 +2,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v2.0.4 | `releases/KeyGo-v2.0.4-arm64-v8a.apk` | Moves AI entry to the first search result and renders streaming AI answers as Markdown with tappable links. |
 | v2.0.3 | `releases/KeyGo-v2.0.3-arm64-v8a.apk` | Removes the web-search mode choice, defaults to model-native web search, and lets the AI button submit the current question immediately. |
 | v2.0.2 | `releases/KeyGo-v2.0.2-arm64-v8a.apk` | Adds automatic OpenAI-compatible model discovery and quick model selection; surfaces API error details safely. |
 | v2.0.1 | `releases/KeyGo-v2.0.1-arm64-v8a.apk` | Restores the Android network permission required for AI connection tests and streaming answers. |
