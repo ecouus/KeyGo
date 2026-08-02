@@ -47,7 +47,7 @@
 - Flutter SDK 3.x
 - Dart SDK `^3.12.2`
 - Android SDK
-- Android 5.0（API 21）或更高版本
+- Android 7.0（API 24）或更高版本
 
 ### 运行
 

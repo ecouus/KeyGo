@@ -25,21 +25,23 @@ class MainActivity : FlutterActivity() {
                     "showKeyboard" -> { showKeyboard(); result.success(null) }
                     "openSearch" -> {
                         val packageName = call.argument<String>("packageName")
-                        val deepLink = call.argument<String>("deepLink")
-                        if (packageName.isNullOrBlank() || deepLink.isNullOrBlank()) {
+                        val deepLinks = call.argument<List<String>>("deepLinks")
+                            ?: listOfNotNull(call.argument<String>("deepLink"))
+                        if (packageName.isNullOrBlank() || deepLinks.isEmpty()) {
                             result.error("INVALID_ARGUMENT", "Missing app launch data", null)
                             return@setMethodCallHandler
                         }
-                        result.success(openAppSearch(packageName, deepLink))
+                        result.success(openAppSearch(packageName, deepLinks))
                     }
                     "diagnoseSearch" -> {
                         val packageName = call.argument<String>("packageName")
-                        val deepLink = call.argument<String>("deepLink")
-                        if (packageName.isNullOrBlank() || deepLink.isNullOrBlank()) {
+                        val deepLinks = call.argument<List<String>>("deepLinks")
+                            ?: listOfNotNull(call.argument<String>("deepLink"))
+                        if (packageName.isNullOrBlank() || deepLinks.isEmpty()) {
                             result.error("INVALID_ARGUMENT", "Missing app launch data", null)
                             return@setMethodCallHandler
                         }
-                        result.success(diagnoseSearch(packageName, deepLink))
+                        result.success(diagnoseSearch(packageName, deepLinks))
                     }
                     "openUri" -> {
                         val uri = call.argument<String>("uri")
@@ -61,34 +63,48 @@ class MainActivity : FlutterActivity() {
         }, 120)
     }
 
-    private fun openAppSearch(packageName: String, deepLink: String): String {
-        val searchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply { setPackage(packageName); addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-        return try { startActivity(searchIntent); "search" } catch (_: ActivityNotFoundException) {
-            val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return "notInstalled"
-            try { startActivity(launchIntent); "home" } catch (_: ActivityNotFoundException) { "error" }
+    private fun openAppSearch(packageName: String, deepLinks: List<String>): String {
+        if (!isPackageInstalled(packageName)) return "notInstalled"
+        deepLinks.forEach { deepLink ->
+            val searchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+                setPackage(packageName)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                startActivity(searchIntent)
+                return "search"
+            } catch (_: Exception) {
+                // Try the next platform-specific fallback before opening its home page.
+            }
         }
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return "error"
+        return try { startActivity(launchIntent); "home" } catch (_: Exception) { "error" }
     }
 
-    private fun diagnoseSearch(packageName: String, deepLink: String): Map<String, Any> {
-        val installed = try {
-            packageManager.getApplicationInfo(packageName, 0)
-            true
-        } catch (_: Exception) {
-            false
-        }
+    private fun isPackageInstalled(packageName: String): Boolean = try {
+        packageManager.getApplicationInfo(packageName, 0)
+        true
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun diagnoseSearch(packageName: String, deepLinks: List<String>): Map<String, Any> {
+        val installed = isPackageInstalled(packageName)
         if (!installed) return mapOf(
             "status" to "notInstalled",
             "installed" to false,
             "deepLinkSupported" to false
         )
 
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
-            setPackage(packageName)
+        val supported = deepLinks.any { deepLink ->
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+                setPackage(packageName)
+            }
+            packageManager.queryIntentActivities(
+                intent,
+                PackageManager.MATCH_DEFAULT_ONLY
+            ).isNotEmpty()
         }
-        val supported = packageManager.queryIntentActivities(
-            intent,
-            PackageManager.MATCH_DEFAULT_ONLY
-        ).isNotEmpty()
         return mapOf(
             "status" to if (supported) "ready" else "homeOnly",
             "installed" to true,

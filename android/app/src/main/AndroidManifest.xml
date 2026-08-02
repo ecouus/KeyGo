@@ -52,6 +52,16 @@
         <package android:name="com.taobao.taobao"/>
         <package android:name="com.jingdong.app.mall"/>
         <package android:name="com.xunmeng.pinduoduo"/>
+        <package android:name="com.autonavi.minimap"/>
+        <package android:name="com.dianping.v1"/>
+        <package android:name="com.zhihu.android"/>
+        <package android:name="com.taobao.idlefish"/>
+        <package android:name="com.smile.gifmaker"/>
+        <package android:name="com.baidu.searchbox"/>
+        <package android:name="com.douban.frodo"/>
+        <package android:name="com.smzdm.client.android"/>
+        <package android:name="ctrip.android.view"/>
+        <package android:name="com.netease.cloudmusic"/>
         <package android:name="com.openai.chatgpt"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>

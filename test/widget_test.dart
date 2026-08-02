@@ -19,6 +19,7 @@ void main() {
       color: Color(0xFF123456),
       packageName: 'com.example.search',
       deepLinkTemplate: 'example://search?q={keyword}',
+      fallbackDeepLinkTemplates: ['https://example.com/search?q={keyword}'],
     );
     const profile = SearchProfile(
       id: 'test',
@@ -35,5 +36,9 @@ void main() {
       restored.platforms.single.buildDeepLink('你好'),
       'example://search?q=%E4%BD%A0%E5%A5%BD',
     );
+    expect(restored.platforms.single.buildDeepLinks('你好'), [
+      'example://search?q=%E4%BD%A0%E5%A5%BD',
+      'https://example.com/search?q=%E4%BD%A0%E5%A5%BD',
+    ]);
   });
 }

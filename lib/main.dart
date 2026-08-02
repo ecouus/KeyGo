@@ -534,6 +534,7 @@ class SearchPlatform {
     required this.color,
     required this.packageName,
     required this.deepLinkTemplate,
+    this.fallbackDeepLinkTemplates = const [],
     this.isBuiltIn = true,
     this.isEnabled = true,
   });
@@ -543,6 +544,7 @@ class SearchPlatform {
   final Color color;
   final String packageName;
   final String deepLinkTemplate;
+  final List<String> fallbackDeepLinkTemplates;
   final bool isBuiltIn;
   final bool isEnabled;
 
@@ -552,6 +554,7 @@ class SearchPlatform {
     color: color,
     packageName: packageName,
     deepLinkTemplate: deepLinkTemplate,
+    fallbackDeepLinkTemplates: fallbackDeepLinkTemplates,
     isBuiltIn: isBuiltIn,
     isEnabled: isEnabled ?? this.isEnabled,
   );
@@ -561,12 +564,24 @@ class SearchPlatform {
     Uri.encodeQueryComponent(keyword),
   );
 
+  List<String> buildDeepLinks(String keyword) =>
+      [deepLinkTemplate, ...fallbackDeepLinkTemplates]
+          .map(
+            (template) => template.replaceAll(
+              '{keyword}',
+              Uri.encodeQueryComponent(keyword),
+            ),
+          )
+          .toList();
+
   Map<String, dynamic> toJson() => {
     'name': name,
     'shortName': shortName,
     'color': color.toARGB32(),
     'packageName': packageName,
     'deepLinkTemplate': deepLinkTemplate,
+    'fallbackDeepLinkTemplates': fallbackDeepLinkTemplates,
+    'isBuiltIn': isBuiltIn,
     'isEnabled': isEnabled,
   };
 
@@ -576,7 +591,10 @@ class SearchPlatform {
     color: Color(json['color'] as int? ?? 0xFF555555),
     packageName: json['packageName'] as String,
     deepLinkTemplate: json['deepLinkTemplate'] as String,
-    isBuiltIn: false,
+    fallbackDeepLinkTemplates:
+        (json['fallbackDeepLinkTemplates'] as List?)?.cast<String>() ??
+        const [],
+    isBuiltIn: json['isBuiltIn'] as bool? ?? false,
     isEnabled: json['isEnabled'] as bool? ?? true,
   );
 }
@@ -641,6 +659,107 @@ const _defaultPlatforms = <SearchPlatform>[
         'pinduoduo://com.xunmeng.pinduoduo/search_result.html?search_key={keyword}',
   ),
   SearchPlatform(
+    name: '高德地图',
+    shortName: '高',
+    color: Color(0xFF1677FF),
+    packageName: 'com.autonavi.minimap',
+    deepLinkTemplate:
+        'https://uri.amap.com/search?keyword={keyword}&view=list&src=keygo&callnative=1',
+    fallbackDeepLinkTemplates: [
+      'androidamap://keywordNavi?sourceApplication=KeyGo&keyword={keyword}&style=2',
+    ],
+    isEnabled: false,
+  ),
+  SearchPlatform(
+    name: '大众点评',
+    shortName: '点',
+    color: Color(0xFFFF6633),
+    packageName: 'com.dianping.v1',
+    deepLinkTemplate: 'dianping://searchshoplist?keyword={keyword}',
+    isEnabled: false,
+  ),
+  SearchPlatform(
+    name: '知乎',
+    shortName: '知',
+    color: Color(0xFF056DE8),
+    packageName: 'com.zhihu.android',
+    deepLinkTemplate: 'zhihu://search?q={keyword}',
+    fallbackDeepLinkTemplates: ['https://www.zhihu.com/search?q={keyword}'],
+    isEnabled: false,
+  ),
+  SearchPlatform(
+    name: '闲鱼',
+    shortName: '闲',
+    color: Color(0xFFFFD900),
+    packageName: 'com.taobao.idlefish',
+    deepLinkTemplate: 'fleamarket://search?keyword={keyword}',
+    fallbackDeepLinkTemplates: [
+      'https://s.2.taobao.com/list/list.htm?q={keyword}',
+    ],
+    isEnabled: false,
+  ),
+  SearchPlatform(
+    name: '快手',
+    shortName: '快',
+    color: Color(0xFFFF5000),
+    packageName: 'com.smile.gifmaker',
+    deepLinkTemplate: 'kwai://search?keyword={keyword}',
+    isEnabled: false,
+  ),
+  SearchPlatform(
+    name: '百度',
+    shortName: '百',
+    color: Color(0xFF2932E1),
+    packageName: 'com.baidu.searchbox',
+    deepLinkTemplate: 'baiduboxapp://search?word={keyword}',
+    fallbackDeepLinkTemplates: [
+      'baiduboxapp://search?query={keyword}',
+      'https://m.baidu.com/s?word={keyword}',
+    ],
+    isEnabled: false,
+  ),
+  SearchPlatform(
+    name: '豆瓣',
+    shortName: '豆',
+    color: Color(0xFF2E963D),
+    packageName: 'com.douban.frodo',
+    deepLinkTemplate: 'douban:///search?q={keyword}',
+    fallbackDeepLinkTemplates: ['https://m.douban.com/search/?query={keyword}'],
+    isEnabled: false,
+  ),
+  SearchPlatform(
+    name: '什么值得买',
+    shortName: '值',
+    color: Color(0xFFE62828),
+    packageName: 'com.smzdm.client.android',
+    deepLinkTemplate: 'smzdm://search?keyword={keyword}',
+    fallbackDeepLinkTemplates: ['https://search.smzdm.com/?c=home&s={keyword}'],
+    isEnabled: false,
+  ),
+  SearchPlatform(
+    name: '携程',
+    shortName: '携',
+    color: Color(0xFF1677D2),
+    packageName: 'ctrip.android.view',
+    deepLinkTemplate:
+        'ctrip://wireless/h5?url=https%3A%2F%2Fm.ctrip.com%2Fwebapp%2Fyou%2Fsearch%2F%3Fkeyword%3D{keyword}',
+    fallbackDeepLinkTemplates: [
+      'https://m.ctrip.com/webapp/you/search/?keyword={keyword}',
+    ],
+    isEnabled: false,
+  ),
+  SearchPlatform(
+    name: '网易云音乐',
+    shortName: '云',
+    color: Color(0xFFE60026),
+    packageName: 'com.netease.cloudmusic',
+    deepLinkTemplate: 'orpheus://search?keyword={keyword}',
+    fallbackDeepLinkTemplates: [
+      'https://music.163.com/#/search/m/?s={keyword}',
+    ],
+    isEnabled: false,
+  ),
+  SearchPlatform(
     name: 'ChatGPT',
     shortName: 'G',
     color: Color(0xFF111111),
@@ -649,6 +768,20 @@ const _defaultPlatforms = <SearchPlatform>[
     isEnabled: false,
   ),
 ];
+
+const _additionalBuiltInPackages = <String>{
+  'com.autonavi.minimap',
+  'com.dianping.v1',
+  'com.zhihu.android',
+  'com.taobao.idlefish',
+  'com.smile.gifmaker',
+  'com.baidu.searchbox',
+  'com.douban.frodo',
+  'com.smzdm.client.android',
+  'ctrip.android.view',
+  'com.netease.cloudmusic',
+};
+const _platformCatalogVersion = 1;
 
 class SearchProfile {
   const SearchProfile({
@@ -693,10 +826,8 @@ class SearchProfilesResult {
 }
 
 List<SearchProfile> _initialProfiles(List<SearchPlatform> platforms) {
-  List<SearchPlatform> matching(Set<String> packages) => platforms
-      .where((item) => packages.contains(item.packageName))
-      .map((item) => item.copyWith(isEnabled: true))
-      .toList();
+  List<SearchPlatform> matching(Set<String> packages) =>
+      platforms.where((item) => packages.contains(item.packageName)).toList();
 
   return [
     SearchProfile(id: 'all', name: '全部', platforms: [...platforms]),
@@ -708,6 +839,11 @@ List<SearchProfile> _initialProfiles(List<SearchPlatform> platforms) {
         'tv.danmaku.bili',
         'com.ss.android.ugc.aweme',
         'com.sina.weibo',
+        'com.zhihu.android',
+        'com.smile.gifmaker',
+        'com.baidu.searchbox',
+        'com.douban.frodo',
+        'com.netease.cloudmusic',
       }),
     ),
     SearchProfile(
@@ -717,14 +853,65 @@ List<SearchProfile> _initialProfiles(List<SearchPlatform> platforms) {
         'com.taobao.taobao',
         'com.jingdong.app.mall',
         'com.xunmeng.pinduoduo',
+        'com.taobao.idlefish',
+        'com.smzdm.client.android',
       }),
     ),
     SearchProfile(
       id: 'local',
       name: '本地生活',
-      platforms: matching({'com.sankuai.meituan'}),
+      platforms: matching({
+        'com.sankuai.meituan',
+        'com.autonavi.minimap',
+        'com.dianping.v1',
+        'ctrip.android.view',
+      }),
     ),
   ];
+}
+
+SearchProfile _mergeAdditionalBuiltIns(SearchProfile profile) {
+  final allowedPackages = switch (profile.id) {
+    'all' => _additionalBuiltInPackages,
+    'content' => const {
+      'com.zhihu.android',
+      'com.smile.gifmaker',
+      'com.baidu.searchbox',
+      'com.douban.frodo',
+      'com.netease.cloudmusic',
+    },
+    'shopping' => const {'com.taobao.idlefish', 'com.smzdm.client.android'},
+    'local' => const {
+      'com.autonavi.minimap',
+      'com.dianping.v1',
+      'ctrip.android.view',
+    },
+    _ => const <String>{},
+  };
+  if (allowedPackages.isEmpty) return profile;
+
+  final existingPackages = profile.platforms
+      .map((platform) => platform.packageName)
+      .toSet();
+  final additions = _defaultPlatforms.where(
+    (platform) =>
+        allowedPackages.contains(platform.packageName) &&
+        !existingPackages.contains(platform.packageName),
+  );
+  if (additions.isEmpty) return profile;
+
+  final chatGpt = profile.platforms
+      .where((platform) => platform.packageName == 'com.openai.chatgpt')
+      .toList();
+  return profile.copyWith(
+    platforms: [
+      ...profile.platforms.where(
+        (platform) => platform.packageName != 'com.openai.chatgpt',
+      ),
+      ...additions,
+      ...chatGpt,
+    ],
+  );
 }
 
 class SearchHomePage extends StatefulWidget {
@@ -918,6 +1105,9 @@ class _SearchHomePageState extends State<SearchHomePage> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final profilesRaw = prefs.getString('search_profiles_v1');
+      final needsCatalogMigration =
+          (prefs.getInt('platform_catalog_version') ?? 0) <
+          _platformCatalogVersion;
       final raw = prefs.getString('search_platforms');
       final legacyRaw = prefs.getString('custom_platforms');
       final configured = raw == null
@@ -954,6 +1144,11 @@ class _SearchHomePageState extends State<SearchHomePage> {
                   (item) =>
                       SearchProfile.fromJson(item as Map<String, dynamic>),
                 )
+                .map(
+                  (profile) => needsCatalogMigration
+                      ? _mergeAdditionalBuiltIns(profile)
+                      : profile,
+                )
                 .where((profile) => profile.platforms.isNotEmpty)
                 .toList();
       final profiles = decodedProfiles.isEmpty
@@ -963,6 +1158,13 @@ class _SearchHomePageState extends State<SearchHomePage> {
       final active = profiles.any((profile) => profile.id == savedActive)
           ? savedActive!
           : profiles.first.id;
+      if (needsCatalogMigration) {
+        await prefs.setString(
+          'search_profiles_v1',
+          jsonEncode(profiles.map((profile) => profile.toJson()).toList()),
+        );
+        await prefs.setInt('platform_catalog_version', _platformCatalogVersion);
+      }
       if (mounted) {
         setState(() {
           _history = prefs.getStringList('search_history') ?? [];
@@ -1028,7 +1230,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
     try {
       status = await _channel.invokeMethod<String>('openSearch', {
         'packageName': platform.packageName,
-        'deepLink': platform.buildDeepLink(_keyword),
+        'deepLinks': platform.buildDeepLinks(_keyword),
       });
     } on PlatformException {
       status = 'error';
@@ -1754,7 +1956,7 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
       result = await _channel
           .invokeMapMethod<dynamic, dynamic>('diagnoseSearch', {
             'packageName': platform.packageName,
-            'deepLink': platform.buildDeepLink('KeyGo测试'),
+            'deepLinks': platform.buildDeepLinks('KeyGo测试'),
           });
     } catch (_) {}
     if (!mounted) return;
