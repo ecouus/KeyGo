@@ -12,6 +12,13 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  test('问候和简单算术不触发联网搜索', () {
+    expect(shouldUseWebSearch('你好'), isFalse);
+    expect(shouldUseWebSearch('Hello!'), isFalse);
+    expect(shouldUseWebSearch('1 + 1 ='), isFalse);
+    expect(shouldUseWebSearch('今天的 AI 新闻'), isTrue);
+  });
+
   testWidgets('首页展示搜索输入框', (tester) async {
     await tester.pumpWidget(const SearchLauncherApp());
     await tester.pump(const Duration(milliseconds: 400));
@@ -19,6 +26,31 @@ void main() {
     expect(find.text('KeyGo'), findsOneWidget);
     expect(find.text('聚焦搜索，告别无用信息流'), findsOneWidget);
     expect(find.text('全部'), findsOneWidget);
+  });
+
+  testWidgets('任务编辑和删除弹窗取消时不会触发生命周期异常', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    await tester.pumpWidget(const MaterialApp(home: AiTaskCenterPage()));
+
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.text('还没有任务，创建一个常用的 AI 询问吧。'), findsNothing);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('编辑任务').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField).first);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('任务中心'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byTooltip('删除任务').first);
+    await tester.pumpAndSettle();
+    expect(find.text('确定要删除“每日 AI 简报”吗？删除后无法撤销。'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
   });
 
   test('搜索配置可以完整序列化和恢复', () {
@@ -281,6 +313,7 @@ void main() {
     expect(find.text('测试连接'), findsOneWidget);
     expect(find.text('获取可用模型'), findsOneWidget);
     expect(find.text('保存配置'), findsNothing);
+    expect(find.text('删除 Key'), findsNothing);
     expect(find.byType(Switch), findsOneWidget);
 
     await tester.drag(find.byType(ListView), const Offset(0, -500));
@@ -299,6 +332,19 @@ void main() {
 
     final (settings, _) = await AiSettingsStore.load();
     expect(settings.model, 'gpt-auto-save');
+  });
+
+  testWidgets('清空 API Key 会从安全存储中删除', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({'ai_api_key': 'old-key'});
+    await tester.pumpWidget(const MaterialApp(home: AiSettingsPage()));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).at(1), '');
+    await tester.pump(const Duration(milliseconds: 600));
+
+    final (_, key) = await AiSettingsStore.load();
+    expect(key, isEmpty);
   });
 
   testWidgets('设置页底部显示当前版本号', (tester) async {
