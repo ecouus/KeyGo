@@ -134,4 +134,18 @@ void main() {
       throwsFormatException,
     );
   });
+
+  test('超出 5 MB 的备份会说明正确的限制', () {
+    expect(
+      () =>
+          ConfigBackupService.decode('x' * (ConfigBackupService.maxBytes + 1)),
+      throwsA(
+        isA<FormatException>().having(
+          (error) => error.message,
+          'message',
+          '备份内容超过 5 MB 限制',
+        ),
+      ),
+    );
+  });
 }

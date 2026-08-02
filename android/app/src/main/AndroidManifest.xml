@@ -49,6 +49,12 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Lets the installed-only filter inspect user-added launchable apps
+             without requesting the broad QUERY_ALL_PACKAGES permission. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN"/>
+            <category android:name="android.intent.category.LAUNCHER"/>
+        </intent>
         <!-- Allows user-added apps to be launched by their explicit package. -->
         <intent>
             <action android:name="android.intent.action.VIEW"/>

@@ -164,63 +164,63 @@ class AiClient {
       ..sort();
   }
 
-  static Future<AiAnswerConnectivity> test(
-    AiSettings settings,
+  /// Measures the time from sending a streaming request to its first text delta.
+  /// This intentionally does not use web search, so the result only reflects the
+  /// model and API's response latency.
+  static Future<Duration> measureFirstTokenLatency(
+    String apiUrl,
     String key,
-  ) async {
-    final response = await http
-        .post(
-          Uri.parse(_responsesEndpoint(settings.apiUrl)),
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $key',
-          },
-          body: jsonEncode({
-            'model': settings.model,
-            'instructions': settings.systemPrompt,
-            'input': '搜索 OpenAI 官方网站并只回复 OK。',
-            'tools': [
-              {'type': 'web_search'},
-            ],
-            'tool_choice': 'required',
-            'max_output_tokens': 32,
-          }),
-        )
-        .timeout(const Duration(seconds: 30));
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      final failure = AiFallbackPolicy.classifyHttpFailure(
-        response.statusCode,
-        response.body,
-      );
-      if (AiFallbackPolicy.mayRetryWithoutWeb(
-        mode: settings.connectivityMode,
-        failure: failure,
-      )) {
-        final fallback = await http
-            .post(
-              Uri.parse(_responsesEndpoint(settings.apiUrl)),
-              headers: {
-                'Content-Type': 'application/json',
-                'Authorization': 'Bearer $key',
-              },
-              body: jsonEncode({
-                'model': settings.model,
-                'instructions': settings.systemPrompt,
-                'input': '只回复 OK。',
-                'max_output_tokens': 32,
-              }),
-            )
-            .timeout(const Duration(seconds: 30));
-        if (fallback.statusCode >= 200 && fallback.statusCode < 300) {
-          return AiAnswerConnectivity.notWebSearched;
-        }
-        throw StateError(_serverError(fallback));
+    String model, {
+    http.Client? client,
+  }) async {
+    final requestClient = client ?? http.Client();
+    final ownsClient = client == null;
+    final stopwatch = Stopwatch()..start();
+    try {
+      final request =
+          http.Request('POST', Uri.parse(_responsesEndpoint(apiUrl)))
+            ..headers.addAll({
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $key',
+              'Accept': 'text/event-stream',
+            })
+            ..body = jsonEncode({
+              'model': model,
+              'input': '只回复 OK。',
+              'stream': true,
+              'max_output_tokens': 8,
+            });
+      final response = await requestClient
+          .send(request)
+          .timeout(const Duration(seconds: 30));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        final body = await response.stream.bytesToString();
+        throw StateError(
+          _serverError(http.Response(body, response.statusCode)),
+        );
       }
-      throw StateError(
-        '${_serverError(response)}；该接口或模型可能不支持 Responses API web_search',
-      );
+      await for (final line
+          in response.stream
+              .transform(utf8.decoder)
+              .transform(const LineSplitter())
+              .timeout(const Duration(seconds: 30))) {
+        if (!line.startsWith('data:')) continue;
+        final data = line.substring(5).trim();
+        if (data == '[DONE]') break;
+        try {
+          final event = jsonDecode(data) as Map<String, dynamic>;
+          final delta = event['type'] == 'response.output_text.delta'
+              ? event['delta']
+              : null;
+          if (delta is String && delta.isNotEmpty) return stopwatch.elapsed;
+        } catch (_) {
+          // Ignore non-text SSE events.
+        }
+      }
+      throw StateError('未收到文本输出');
+    } finally {
+      if (ownsClient) requestClient.close();
     }
-    return AiAnswerConnectivity.webSearched;
   }
 }
 
@@ -309,26 +309,49 @@ class AiRequest {
         }
       }
       final sources = <String, String>{};
-      await for (final line
-          in response.stream
-              .transform(utf8.decoder)
-              .transform(const LineSplitter())) {
-        if (_cancelled) throw const AiRequestCancelled();
-        if (!line.startsWith('data:')) continue;
-        final data = line.substring(5).trim();
-        if (data == '[DONE]') break;
-        try {
-          final event = jsonDecode(data) as Map<String, dynamic>;
-          if (event['type'] == 'response.output_text.delta') {
-            final delta = event['delta'];
-            if (delta is String && delta.isNotEmpty) yield delta;
+      final lines = StreamIterator(
+        response.stream.transform(utf8.decoder).transform(const LineSplitter()),
+      );
+      var receivedText = false;
+      final firstTextStopwatch = Stopwatch()..start();
+      try {
+        while (true) {
+          final wait = receivedText
+              ? const Duration(seconds: 30)
+              : const Duration(seconds: 45) - firstTextStopwatch.elapsed;
+          if (wait <= Duration.zero) {
+            throw TimeoutException('等待首段文字输出超时，请稍后重试');
           }
-          if (event['type'] == 'response.completed') {
-            _collectSources(event['response'], sources);
+          final hasNext = await lines.moveNext().timeout(
+            wait,
+            onTimeout: () => throw TimeoutException(
+              receivedText ? 'AI 输出长时间未继续，请稍后重试' : '等待首段文字输出超时，请稍后重试',
+            ),
+          );
+          if (!hasNext) break;
+          final line = lines.current;
+          if (_cancelled) throw const AiRequestCancelled();
+          if (!line.startsWith('data:')) continue;
+          final data = line.substring(5).trim();
+          if (data == '[DONE]') break;
+          try {
+            final event = jsonDecode(data) as Map<String, dynamic>;
+            if (event['type'] == 'response.output_text.delta') {
+              final delta = event['delta'];
+              if (delta is String && delta.isNotEmpty) {
+                receivedText = true;
+                yield delta;
+              }
+            }
+            if (event['type'] == 'response.completed') {
+              _collectSources(event['response'], sources);
+            }
+          } catch (_) {
+            // Ignore non-text SSE events without exposing configuration data.
           }
-        } catch (_) {
-          // Ignore non-text SSE events without exposing configuration data.
         }
+      } finally {
+        await lines.cancel();
       }
       if (sources.isNotEmpty) {
         yield '\n\n### 来源\n${sources.entries.map((item) => '- [${_escapeTitle(item.value)}](${item.key})').join('\n')}';
@@ -2159,58 +2182,90 @@ class _SearchHomePageState extends State<SearchHomePage> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: ShadInput(
-                        controller: _controller,
-                        focusNode: _focusNode,
-                        autofocus: true,
-                        maxLines: 1,
-                        cursorHeight: 22,
-                        cursorWidth: 1.5,
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: (_) {
-                          if (_aiMode) _runAiSearch();
-                        },
-                        decoration: ShadDecoration.none,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        inputPadding: EdgeInsets.zero,
-                        leading: Icon(
-                          LucideIcons.search,
-                          size: 19,
-                          color: colors.onSurfaceVariant,
-                        ),
-                        gap: 10,
-                        alignment: Alignment.centerLeft,
-                        style: TextStyle(
-                          color: colors.onSurface,
-                          fontSize: 19,
-                          fontWeight: FontWeight.w500,
+                      child: Semantics(
+                        label: _aiMode ? '向 AI 提问' : '搜索关键词',
+                        textField: true,
+                        child: ShadInput(
+                          controller: _controller,
+                          focusNode: _focusNode,
+                          autofocus: true,
+                          maxLines: 1,
+                          cursorHeight: 22,
+                          cursorWidth: 1.5,
+                          textInputAction: TextInputAction.search,
+                          onSubmitted: (_) {
+                            if (_aiMode) _runAiSearch();
+                          },
+                          decoration: ShadDecoration.none,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          inputPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            LucideIcons.search,
+                            size: 19,
+                            color: colors.onSurfaceVariant,
+                          ),
+                          gap: 10,
+                          alignment: Alignment.centerLeft,
+                          style: TextStyle(
+                            color: colors.onSurface,
+                            fontSize: 19,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 6),
-                    Container(
-                      width: 42,
-                      height: 42,
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerHighest,
-                        shape: BoxShape.circle,
-                      ),
-                      child: IconButton(
-                        tooltip: _keyword.isEmpty
-                            ? (_aiMode ? 'AI 历史对话' : '搜索历史')
-                            : '清空',
-                        onPressed: _keyword.isEmpty
-                            ? (_aiMode
+                    Builder(
+                      builder: (context) {
+                        final showAiSend = _aiMode && _keyword.isNotEmpty;
+                        final showHistory = _keyword.isEmpty;
+                        if (showHistory) {
+                          return SizedBox(
+                            width: 42,
+                            height: 42,
+                            child: IconButton(
+                              tooltip: _aiMode ? 'AI 历史对话' : '搜索历史',
+                              onPressed: _aiMode
                                   ? _showAiConversationHistory
-                                  : _showHistory)
-                            : _controller.clear,
-                        icon: Icon(
-                          _keyword.isEmpty
-                              ? LucideIcons.history
-                              : LucideIcons.x,
-                          color: colors.onSurface,
-                        ),
-                      ),
+                                  : _showHistory,
+                              icon: Icon(
+                                LucideIcons.history,
+                                size: 19,
+                                color: colors.onSurfaceVariant,
+                              ),
+                            ),
+                          );
+                        }
+                        return Container(
+                          width: showAiSend ? 36 : 42,
+                          height: showAiSend ? 36 : 42,
+                          decoration: BoxDecoration(
+                            color: showAiSend
+                                ? const Color(0xFF2563EB)
+                                : colors.surfaceContainerHighest,
+                            shape: BoxShape.circle,
+                          ),
+                          child: IconButton(
+                            tooltip: showAiSend
+                                ? (_aiLoading ? '正在生成，点击停止' : '发送问题')
+                                : '清空',
+                            onPressed: showAiSend
+                                ? (_aiLoading ? _stopAiRequest : _runAiSearch)
+                                : _controller.clear,
+                            icon: Icon(
+                              showAiSend
+                                  ? (_aiLoading
+                                        ? LucideIcons.square
+                                        : LucideIcons.arrowUp)
+                                  : LucideIcons.x,
+                              size: showAiSend ? 17 : null,
+                              color: showAiSend
+                                  ? Colors.white
+                                  : colors.onSurface,
+                            ),
+                          ),
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -4179,6 +4234,7 @@ class _AppIcon extends StatefulWidget {
 
 class _AppIconState extends State<_AppIcon> {
   static const _channel = MethodChannel('aggregate_search/app_launcher');
+  static const _maxCachedIcons = 64;
   static final Map<String, Uint8List> _iconCache = {};
   static final Map<String, Future<Uint8List?>> _iconLoads = {};
   Uint8List? _bytes;
@@ -4202,22 +4258,41 @@ class _AppIconState extends State<_AppIcon> {
       final packageName = widget.platform.packageName;
       final cached = _iconCache[packageName];
       if (cached != null) {
-        if (mounted) setState(() => _bytes = cached);
+        _cacheIcon(packageName, cached);
+        if (mounted && widget.platform.packageName == packageName) {
+          setState(() => _bytes = cached);
+        }
         return;
       }
       final bytes = await (_iconLoads[packageName] ??= _IconLoadQueue.schedule(
         () => _fetchIcon(packageName),
       ));
-      if (bytes != null) _iconCache[packageName] = bytes;
-      if (bytes == null) _iconLoads.remove(packageName);
-      if (mounted && bytes != null) setState(() => _bytes = bytes);
+      if (bytes != null) _cacheIcon(packageName, bytes);
+      if (mounted &&
+          bytes != null &&
+          widget.platform.packageName == packageName) {
+        setState(() => _bytes = bytes);
+      }
     } catch (_) {}
   }
 
+  static void _cacheIcon(String packageName, Uint8List bytes) {
+    // Re-insert hits so the insertion-ordered map acts as a small LRU cache.
+    _iconCache.remove(packageName);
+    _iconCache[packageName] = bytes;
+    while (_iconCache.length > _maxCachedIcons) {
+      _iconCache.remove(_iconCache.keys.first);
+    }
+  }
+
   static Future<Uint8List?> _fetchIcon(String packageName) async {
-    return _channel.invokeMethod<Uint8List>('getAppIcon', {
-      'packageName': packageName,
-    });
+    try {
+      return await _channel.invokeMethod<Uint8List>('getAppIcon', {
+        'packageName': packageName,
+      });
+    } finally {
+      _iconLoads.remove(packageName);
+    }
   }
 
   Widget _fallbackIcon() => Center(
@@ -4313,20 +4388,35 @@ class AiSettingsPage extends StatefulWidget {
 }
 
 class _AiSettingsPageState extends State<AiSettingsPage> {
+  static const _maxConcurrentFirstTokenTests = 3;
+
   AiSettings _settings = AiSettings.defaults;
   final _url = TextEditingController();
   final _key = TextEditingController();
   final _model = TextEditingController();
   final _prompt = TextEditingController();
   bool _loading = true;
-  bool _testing = false;
-  bool _loadingModels = false;
+  bool _showFirstTokenSpeeds = false;
+  bool _testingFirstTokenSpeeds = false;
   bool _keyVisible = false;
+  bool _suspendAutoSave = false;
   List<String> _availableModels = [];
+  Map<String, String> _firstTokenSpeeds = {};
+  final Set<String> _modelsBeingTested = {};
+  final Set<http.Client> _firstTokenTestClients = {};
+  int _firstTokenTestsCompleted = 0;
+  int _firstTokenTestsTotal = 0;
+  int _firstTokenTestSession = 0;
+  Timer? _autoSaveTimer;
+  Future<void> _saveChain = Future.value();
 
   @override
   void initState() {
     super.initState();
+    _url.addListener(_scheduleAutoSave);
+    _key.addListener(_scheduleAutoSave);
+    _model.addListener(_scheduleAutoSave);
+    _prompt.addListener(_scheduleAutoSave);
     _load();
   }
 
@@ -4349,21 +4439,34 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     systemPrompt: _prompt.text.trim(),
   );
 
-  Future<void> _save({bool close = false}) async {
-    await AiSettingsStore.save(_draft, _key.text.trim());
-    if (!mounted) return;
-    if (close) {
-      Navigator.pop(context);
-      return;
-    }
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(const SnackBar(content: Text('AI 配置已保存')));
+  void _scheduleAutoSave() {
+    if (_loading || _suspendAutoSave) return;
+    _autoSaveTimer?.cancel();
+    _autoSaveTimer = Timer(const Duration(milliseconds: 500), _saveDraft);
+  }
+
+  void _saveDraft() {
+    final draft = _draft;
+    final key = _key.text.trim();
+    _saveChain = _saveChain
+        .catchError((_) {})
+        .then((_) => AiSettingsStore.save(draft, key));
+  }
+
+  void _updateSettings(AiSettings settings) {
+    setState(() => _settings = settings);
+    _scheduleAutoSave();
   }
 
   Future<void> _deleteKey() async {
-    await AiSettingsStore.deleteKey();
+    _autoSaveTimer?.cancel();
+    _suspendAutoSave = true;
     _key.clear();
+    _suspendAutoSave = false;
+    _saveChain = _saveChain
+        .catchError((_) {})
+        .then((_) => AiSettingsStore.deleteKey());
+    await _saveChain;
     if (mounted) {
       ScaffoldMessenger.of(
         context,
@@ -4371,66 +4474,137 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     }
   }
 
-  Future<void> _test() async {
-    final settings = _draft;
-    if (settings.apiUrl.isEmpty ||
-        settings.model.isEmpty ||
-        _key.text.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请填写 API URL、API Key 与模型名称')),
-      );
-      return;
-    }
-    setState(() => _testing = true);
-    try {
-      final connectivity = await AiClient.test(settings, _key.text.trim());
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('连接成功：${connectivity.label}')));
-      }
-    } catch (error) {
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('连接失败：$error')));
-      }
-    } finally {
-      if (mounted) setState(() => _testing = false);
-    }
-  }
-
-  Future<void> _loadModels() async {
+  Future<bool> _loadModels() async {
     if (_url.text.trim().isEmpty || _key.text.trim().isEmpty) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(const SnackBar(content: Text('请先填写 API URL 与 API Key')));
-      return;
+      return false;
     }
-    setState(() => _loadingModels = true);
     try {
       final models = await AiClient.listModels(
         _url.text.trim(),
         _key.text.trim(),
       );
-      if (!mounted) return;
+      if (!mounted) return false;
       setState(() => _availableModels = models);
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text('已识别 ${models.length} 个可用模型')));
+      return models.isNotEmpty;
     } catch (error) {
       if (mounted) {
         ScaffoldMessenger.of(
           context,
         ).showSnackBar(SnackBar(content: Text('获取模型失败：$error')));
       }
-    } finally {
-      if (mounted) setState(() => _loadingModels = false);
     }
+    return false;
+  }
+
+  Future<void> _setFirstTokenSpeedTesting(bool value) async {
+    if (!value) {
+      _cancelFirstTokenSpeedTests();
+      return;
+    }
+    setState(() {
+      _showFirstTokenSpeeds = true;
+      _testingFirstTokenSpeeds = true;
+      _firstTokenSpeeds = {};
+      _firstTokenTestsCompleted = 0;
+      _firstTokenTestsTotal = 0;
+    });
+    final session = ++_firstTokenTestSession;
+    if (_availableModels.isEmpty && !await _loadModels()) {
+      if (mounted && session == _firstTokenTestSession) {
+        setState(() {
+          _showFirstTokenSpeeds = false;
+          _testingFirstTokenSpeeds = false;
+        });
+      }
+      return;
+    }
+    if (!mounted || session != _firstTokenTestSession) return;
+    // Keep this run tied to one immutable configuration and model list.
+    final apiUrl = _url.text.trim();
+    final key = _key.text.trim();
+    final models = List<String>.from(_availableModels);
+    setState(() => _firstTokenTestsTotal = models.length);
+    Future<void> testModel(String model) async {
+      final client = http.Client();
+      _firstTokenTestClients.add(client);
+      if (mounted && session == _firstTokenTestSession) {
+        setState(() => _modelsBeingTested.add(model));
+      }
+      try {
+        final elapsed = await AiClient.measureFirstTokenLatency(
+          apiUrl,
+          key,
+          model,
+          client: client,
+        );
+        if (!mounted || session != _firstTokenTestSession) return;
+        setState(
+          () => _firstTokenSpeeds[model] = '${elapsed.inMilliseconds} ms',
+        );
+      } catch (_) {
+        if (!mounted || session != _firstTokenTestSession) return;
+        setState(() => _firstTokenSpeeds[model] = '不可用');
+      } finally {
+        _firstTokenTestClients.remove(client);
+        client.close();
+        if (mounted && session == _firstTokenTestSession) {
+          setState(() {
+            _modelsBeingTested.remove(model);
+            _firstTokenTestsCompleted++;
+          });
+        }
+      }
+    }
+
+    for (
+      var start = 0;
+      start < models.length;
+      start += _maxConcurrentFirstTokenTests
+    ) {
+      final batch = models.skip(start).take(_maxConcurrentFirstTokenTests);
+      await Future.wait(batch.map(testModel));
+      if (!mounted || session != _firstTokenTestSession) return;
+    }
+    if (mounted && session == _firstTokenTestSession) {
+      setState(() => _testingFirstTokenSpeeds = false);
+    }
+  }
+
+  void _cancelFirstTokenSpeedTests() {
+    _abortFirstTokenSpeedTests();
+    if (mounted) {
+      setState(() {
+        _showFirstTokenSpeeds = false;
+        _testingFirstTokenSpeeds = false;
+        _modelsBeingTested.clear();
+        _firstTokenTestsCompleted = 0;
+        _firstTokenTestsTotal = 0;
+      });
+    }
+  }
+
+  void _abortFirstTokenSpeedTests() {
+    _firstTokenTestSession++;
+    for (final client in _firstTokenTestClients) {
+      client.close();
+    }
+    _firstTokenTestClients.clear();
   }
 
   @override
   void dispose() {
+    _abortFirstTokenSpeedTests();
+    _autoSaveTimer?.cancel();
+    _url.removeListener(_scheduleAutoSave);
+    _key.removeListener(_scheduleAutoSave);
+    _model.removeListener(_scheduleAutoSave);
+    _prompt.removeListener(_scheduleAutoSave);
     _url.dispose();
     _key.dispose();
     _model.dispose();
@@ -4446,48 +4620,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       surfaceTintColor: Colors.transparent,
       title: const Text('AI 搜索', style: TextStyle(fontWeight: FontWeight.w800)),
     ),
-    bottomNavigationBar: _loading
-        ? null
-        : AnimatedPadding(
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut,
-            padding: EdgeInsets.only(
-              bottom: MediaQuery.viewInsetsOf(context).bottom,
-            ),
-            child: Material(
-              color: Theme.of(context).colorScheme.surface,
-              child: SafeArea(
-                top: false,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-                  decoration: BoxDecoration(
-                    border: Border(
-                      top: BorderSide(
-                        color: Theme.of(context).colorScheme.outlineVariant,
-                      ),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: _testing ? null : _test,
-                          child: Text(_testing ? '测试中…' : '测试连接'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: () => _save(close: true),
-                          child: const Text('保存配置'),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
     body: _loading
         ? const Center(child: CircularProgressIndicator())
         : ListView(
@@ -4506,9 +4638,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                     '在首页搜索框中使用 AI 按钮',
                     style: TextStyle(fontSize: 12),
                   ),
-                  onChanged: (value) => setState(
-                    () => _settings = _settings.copyWith(enabled: value),
-                  ),
+                  onChanged: (value) =>
+                      _updateSettings(_settings.copyWith(enabled: value)),
                 ),
               ),
               const SizedBox(height: 25),
@@ -4568,15 +4699,15 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                             child: Text('联网优先（明确不支持时降级）'),
                           ),
                         ],
-                        onChanged: (value) {
-                          if (value != null) {
-                            setState(
-                              () => _settings = _settings.copyWith(
-                                connectivityMode: value,
-                              ),
-                            );
-                          }
-                        },
+                        onChanged: _testingFirstTokenSpeeds
+                            ? null
+                            : (value) {
+                                if (value != null) {
+                                  _updateSettings(
+                                    _settings.copyWith(connectivityMode: value),
+                                  );
+                                }
+                              },
                       ),
                       const SizedBox(height: 14),
                       _AiField(
@@ -4584,6 +4715,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                         label: 'API URL',
                         hint: 'https://api.openai.com/v1',
                         keyboardType: TextInputType.url,
+                        enabled: !_testingFirstTokenSpeeds,
                       ),
                       const SizedBox(height: 12),
                       _AiField(
@@ -4591,13 +4723,16 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                         label: 'API Key',
                         hint: '仅保存在本机 Android Keystore',
                         obscure: !_keyVisible,
+                        enabled: !_testingFirstTokenSpeeds,
                         trailing: IconButton(
                           icon: Icon(
                             _keyVisible ? LucideIcons.eyeOff : LucideIcons.eye,
                             size: 18,
                           ),
-                          onPressed: () =>
-                              setState(() => _keyVisible = !_keyVisible),
+                          onPressed: _testingFirstTokenSpeeds
+                              ? null
+                              : () =>
+                                    setState(() => _keyVisible = !_keyVisible),
                         ),
                       ),
                       const SizedBox(height: 12),
@@ -4605,56 +4740,132 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                         controller: _model,
                         label: '模型名称',
                         hint: '例如：gpt-4.1-mini',
+                        enabled: !_testingFirstTokenSpeeds,
+                        trailing: _availableModels.isEmpty
+                            ? null
+                            : PopupMenuButton<String>(
+                                tooltip: '从已获取模型中选择',
+                                constraints: const BoxConstraints(
+                                  maxHeight: 360,
+                                  minWidth: 240,
+                                ),
+                                enabled: !_testingFirstTokenSpeeds,
+                                onSelected: (model) =>
+                                    setState(() => _model.text = model),
+                                itemBuilder: (context) => _availableModels
+                                    .map(
+                                      (model) => PopupMenuItem(
+                                        value: model,
+                                        child: Text(
+                                          model,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                        ),
+                                      ),
+                                    )
+                                    .toList(),
+                                icon: const Icon(
+                                  LucideIcons.chevronDown,
+                                  size: 18,
+                                ),
+                              ),
                       ),
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          TextButton.icon(
-                            onPressed: _loadingModels ? null : _loadModels,
-                            icon: _loadingModels
-                                ? const SizedBox(
-                                    width: 15,
-                                    height: 15,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(LucideIcons.refreshCw, size: 15),
-                            label: Text(_loadingModels ? '正在识别…' : '获取可用模型'),
+                          TextButton(
+                            onPressed: _testingFirstTokenSpeeds
+                                ? null
+                                : _loadModels,
+                            child: const Text('获取可用模型'),
                           ),
-                          if (_availableModels.isNotEmpty) ...[
-                            const SizedBox(width: 4),
-                            PopupMenuButton<String>(
-                              tooltip: '选择模型',
-                              onSelected: (model) =>
-                                  setState(() => _model.text = model),
-                              itemBuilder: (context) => _availableModels
-                                  .map(
-                                    (model) => PopupMenuItem(
-                                      value: model,
-                                      child: Text(model),
+                          const Spacer(),
+                          TextButton(
+                            onPressed: _testingFirstTokenSpeeds
+                                ? _cancelFirstTokenSpeedTests
+                                : () => _setFirstTokenSpeedTesting(true),
+                            child: Text(
+                              _testingFirstTokenSpeeds ? '取消测试' : '测试连接',
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_availableModels.isNotEmpty && _showFirstTokenSpeeds)
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              _testingFirstTokenSpeeds
+                                  ? '正在测试 $_firstTokenTestsCompleted / $_firstTokenTestsTotal${_modelsBeingTested.isEmpty ? '' : ' · ${_modelsBeingTested.join('、')}'}'
+                                  : '测试完成 $_firstTokenTestsCompleted / $_firstTokenTestsTotal',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Theme.of(
+                                  context,
+                                ).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxHeight: 220),
+                              child: ListView.builder(
+                                shrinkWrap: true,
+                                itemCount: _availableModels.length,
+                                itemBuilder: (context, index) {
+                                  final model = _availableModels[index];
+                                  final isTesting = _modelsBeingTested.contains(
+                                    model,
+                                  );
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 6),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: Text(
+                                            model,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        if (isTesting)
+                                          const SizedBox(
+                                            width: 12,
+                                            height: 12,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 1.5,
+                                            ),
+                                          )
+                                        else
+                                          Text(
+                                            _firstTokenSpeeds[model] ?? '等待中',
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.onSurfaceVariant,
+                                            ),
+                                          ),
+                                      ],
                                     ),
-                                  )
-                                  .toList(),
-                              child: const Padding(
-                                padding: EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 8,
-                                ),
-                                child: Text(
-                                  '快速选择',
-                                  style: TextStyle(fontWeight: FontWeight.w700),
-                                ),
+                                  );
+                                },
                               ),
                             ),
                           ],
-                        ],
-                      ),
+                        ),
                       const SizedBox(height: 8),
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton(
-                          onPressed: _deleteKey,
+                          onPressed: _testingFirstTokenSpeeds
+                              ? null
+                              : _deleteKey,
                           child: const Text('删除 Key'),
                         ),
                       ),
@@ -4707,6 +4918,7 @@ class _AiField extends StatelessWidget {
     this.obscure = false,
     this.trailing,
     this.keyboardType,
+    this.enabled = true,
   });
   final TextEditingController controller;
   final String label;
@@ -4714,12 +4926,14 @@ class _AiField extends StatelessWidget {
   final bool obscure;
   final Widget? trailing;
   final TextInputType? keyboardType;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) => TextField(
     controller: controller,
     obscureText: obscure,
     keyboardType: keyboardType,
+    enabled: enabled,
     decoration: InputDecoration(
       labelText: label,
       hintText: hint,
@@ -4968,36 +5182,106 @@ class _AiAssistantCard extends StatelessWidget {
                   ),
               ],
             ),
-            Text(
-              status,
-              style: TextStyle(
-                fontSize: 11,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            if (!isLoading)
+              Text(
+                status,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
-            ),
             const Divider(height: 20),
             if (error != null)
               Text(error!, style: const TextStyle(color: Color(0xFFD14343)))
-            else if (message.content.isEmpty && isLoading)
-              const Text('正在生成…', style: TextStyle(fontSize: 15))
-            else
-              MarkdownBody(
-                data: message.content,
-                onTapLink: (_, href, _) {
-                  if (href != null) onOpenLink(href);
-                },
-                styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
-                    .copyWith(
-                      p: const TextStyle(fontSize: 15, height: 1.6),
-                      a: const TextStyle(
-                        color: Color(0xFF2563EB),
-                        decoration: TextDecoration.underline,
+            else ...[
+              if (isLoading) const _AiGenerationStatus(),
+              if (isLoading && message.content.isNotEmpty)
+                const SizedBox(height: 12),
+              if (message.content.isNotEmpty)
+                MarkdownBody(
+                  data: message.content,
+                  onTapLink: (_, href, _) {
+                    if (href != null) onOpenLink(href);
+                  },
+                  styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
+                      .copyWith(
+                        p: const TextStyle(fontSize: 15, height: 1.6),
+                        a: const TextStyle(
+                          color: Color(0xFF2563EB),
+                          decoration: TextDecoration.underline,
+                        ),
                       ),
-                    ),
-              ),
+                ),
+            ],
           ],
         ),
       ),
+    );
+  }
+}
+
+class _AiGenerationStatus extends StatefulWidget {
+  const _AiGenerationStatus();
+
+  @override
+  State<_AiGenerationStatus> createState() => _AiGenerationStatusState();
+}
+
+class _AiGenerationStatusState extends State<_AiGenerationStatus> {
+  static const _messages = [
+    '正在生成',
+    '正在整理内容',
+    '正在组织回复',
+    '正在准备答案',
+    '正在继续处理',
+    '请稍候，正在继续处理',
+    '快了快了，答案正在路上了',
+  ];
+
+  late final Timer _messageTimer;
+  var _messageIndex = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _messageTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted) {
+        setState(() => _messageIndex = (_messageIndex + 1) % _messages.length);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _messageTimer.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: 16,
+          height: 16,
+          child: CircularProgressIndicator(strokeWidth: 2, color: color),
+        ),
+        const SizedBox(width: 8),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 240),
+          switchInCurve: Curves.easeOut,
+          switchOutCurve: Curves.easeIn,
+          transitionBuilder: (child, animation) =>
+              FadeTransition(opacity: animation, child: child),
+          child: Text(
+            _messages[_messageIndex],
+            key: ValueKey(_messageIndex),
+            style: TextStyle(fontSize: 15, color: color),
+          ),
+        ),
+      ],
     );
   }
 }

@@ -214,7 +214,14 @@ class MainActivity : FlutterActivity() {
         packageManager.getApplicationInfo(packageName, 0)
         true
     } catch (_: Exception) {
-        false
+        // Android 11+ limits package visibility. User-added actions frequently
+        // refer to packages outside the built-in manifest list, so also check
+        // whether the package exposes a launchable activity. The corresponding
+        // narrow <queries> declaration avoids QUERY_ALL_PACKAGES.
+        val launchIntent = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_LAUNCHER)
+            .setPackage(packageName)
+        packageManager.queryIntentActivities(launchIntent, 0).isNotEmpty()
     }
 
     private fun buildSearchIntent(

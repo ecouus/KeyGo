@@ -272,22 +272,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('AI 测试和保存操作始终在屏幕内', (tester) async {
+  testWidgets('AI 配置保留模型获取并移除底部操作栏', (tester) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
     await tester.pumpWidget(const MaterialApp(home: AiSettingsPage()));
     await tester.pumpAndSettle();
 
-    final saveButton = find.text('保存配置');
-    final initialTop = tester.getTopLeft(saveButton).dy;
     expect(find.text('测试连接'), findsOneWidget);
-    expect(saveButton, findsOneWidget);
-    expect(tester.getBottomRight(saveButton).dy, lessThan(800));
+    expect(find.text('获取可用模型'), findsOneWidget);
+    expect(find.text('保存配置'), findsNothing);
+    expect(find.byType(Switch), findsOneWidget);
 
     await tester.drag(find.byType(ListView), const Offset(0, -500));
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(saveButton).dy, initialTop);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('AI 配置在编辑后自动保存', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    await tester.pumpWidget(const MaterialApp(home: AiSettingsPage()));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).at(2), 'gpt-auto-save');
+    await tester.pump(const Duration(milliseconds: 600));
+
+    final (settings, _) = await AiSettingsStore.load();
+    expect(settings.model, 'gpt-auto-save');
   });
 
   testWidgets('设置页底部显示当前版本号', (tester) async {

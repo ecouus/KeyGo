@@ -2,14 +2,6 @@ import 'dart:convert';
 
 enum BackupImportMode { replace, merge }
 
-/// Platform-neutral file picker/storage boundary. A Flutter implementation can
-/// use file_selector (recommended) or share_plus without coupling the schema to
-/// either package.
-abstract interface class ConfigBackupFileGateway {
-  Future<void> saveJson({required String suggestedName, required String data});
-  Future<String?> openJson();
-}
-
 class ConfigBackupPayload {
   const ConfigBackupPayload({
     required this.profiles,
@@ -76,7 +68,7 @@ abstract final class ConfigBackupService {
 
   static ConfigBackupPayload decode(String source) {
     if (utf8.encode(source).length > maxBytes) {
-      throw const FormatException('备份内容超过 1 MB 限制');
+      throw const FormatException('备份内容超过 5 MB 限制');
     }
     final decoded = jsonDecode(source);
     if (decoded is! Map<String, dynamic> || decoded['app'] != 'KeyGo') {

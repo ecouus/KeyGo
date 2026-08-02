@@ -22,6 +22,8 @@
 - 支持从 Android 分享菜单和“处理文本”直接带入关键词
 - 可选 AI 搜索：支持 OpenAI 兼容接口、模型自动发现、流式回答和 Markdown 渲染
 - AI 回答支持上下文追问、多轮时间线、上滑回看、历史恢复、单个删除和请求取消
+- AI 设置会实时保存；支持模型下拉选择或手动填写，并可最多同时测试 3 个模型的首字响应速度
+- AI 流式回答具备首字与空闲超时保护，避免请求长时间无响应时一直停留在加载状态
 - 应用仍在后台运行时，从桌面再次打开会保持之前的页面和对话状态
 - AI 可选“必须联网”或“联网优先”；只有接口明确不支持联网工具时才允许降级
 - AI 功能默认关闭，未启用时不会在首页显示 AI 搜索入口
@@ -33,15 +35,15 @@
 
 <p align="center">
   <img src="docs/screenshots/home.png" width="30%" alt="KeyGo 首页" />
-  <img src="docs/screenshots/results.png" width="30%" alt="KeyGo 搜索结果" />
-  <img src="docs/screenshots/settings.png" width="30%" alt="KeyGo 设置" />
+  <img src="docs/screenshots/ai-chat.png" width="30%" alt="KeyGo AI 对话" />
+  <img src="docs/screenshots/settings-v203.png" width="30%" alt="KeyGo 设置" />
 </p>
 
 ## 下载
 
 前往 [GitHub Releases](https://github.com/ecouus/KeyGo/releases) 下载最新 APK。
 
-当前稳定版本：`v2.0.2`（应用版本 `2.0.2+4086`）
+当前稳定版本：`v2.0.3`（应用版本 `2.0.3+6097`）
 
 当前提供的 APK 为 `arm64-v8a` 架构，适用于绝大多数现代 Android 真机。
 
@@ -95,10 +97,11 @@ AI 搜索默认关闭。启用方式：
 
 1. 打开“设置 → AI 搜索”。
 2. 填写 OpenAI 兼容的 API URL 和 API Key。
-3. 自动获取或手动选择模型，并测试连接。
-4. 返回首页输入问题，选择首个“使用 AI 回答”入口。
+3. 点击“获取可用模型”，在模型名称右侧下拉选择或直接手动填写模型。
+4. 可选点击“测试连接”，最多同时测试 3 个模型的首字响应速度；测试可取消。
+5. 返回首页输入问题，选择首个“使用 AI 回答”入口。
 
-KeyGo 使用 Responses API 的 `web_search` 工具进行原生联网搜索。接口服务商和所选模型需要实际支持该能力；不支持时服务端可能返回错误。AI 回答会以 Markdown 渲染，来源链接直接显示在回答中。一次对话中的后续提问会携带之前的问答作为上下文；本地历史页可恢复或单个删除对话。
+KeyGo 使用 Responses API 的 `web_search` 工具进行原生联网搜索。接口服务商和所选模型需要实际支持该能力；不支持时服务端可能返回错误。AI 回答会以 Markdown 渲染，来源链接直接显示在回答中。一次对话中的后续提问会携带之前的问答作为上下文；本地历史页可恢复或单个删除对话。配置字段实时保存，API Key 仍仅保存到设备安全存储。
 
 ## 项目结构
 
