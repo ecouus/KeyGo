@@ -2175,106 +2175,126 @@ class _SearchHomePageState extends State<SearchHomePage> {
     return '${local.month}月${local.day}日 ${two(local.hour)}:${two(local.minute)}';
   }
 
-  Future<void> _showAiConversationHistory() => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
-    clipBehavior: Clip.antiAlias,
-    builder: (sheetContext) => StatefulBuilder(
-      builder: (context, setSheetState) => Container(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * .78,
-        ),
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            children: [
-              Container(
-                width: 38,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: Theme.of(context).colorScheme.outlineVariant,
-                  borderRadius: BorderRadius.circular(4),
+  Future<void> _showAiConversationHistory() async {
+    final nextTab = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => Container(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .78,
+          ),
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              children: [
+                Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.outlineVariant,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  const Text(
-                    'AI 历史对话',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('搜索记录')),
+                      ButtonSegment(value: true, label: Text('AI 对话')),
+                    ],
+                    selected: const {true},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (_) =>
+                        Navigator.pop(sheetContext, 'search'),
                   ),
-                  const Spacer(),
-                  TextButton.icon(
-                    onPressed: () {
-                      Navigator.pop(sheetContext);
-                      _newAiConversation();
-                    },
-                    icon: const Icon(LucideIcons.plus, size: 16),
-                    label: const Text('新对话'),
-                  ),
-                ],
-              ),
-              const Divider(height: 18),
-              if (_aiConversations.isEmpty)
-                const Expanded(
-                  child: Center(
-                    child: Text(
-                      '还没有 AI 历史对话',
-                      style: TextStyle(color: Color(0xFF858585)),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    const Text(
+                      'AI 历史对话',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton.icon(
+                      onPressed: () {
+                        Navigator.pop(sheetContext);
+                        _newAiConversation();
+                      },
+                      icon: const Icon(LucideIcons.plus, size: 16),
+                      label: const Text('新对话'),
+                    ),
+                  ],
+                ),
+                const Divider(height: 18),
+                if (_aiConversations.isEmpty)
+                  const Expanded(
+                    child: Center(
+                      child: Text(
+                        '还没有 AI 历史对话',
+                        style: TextStyle(color: Color(0xFF858585)),
+                      ),
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: ListView.separated(
+                      itemCount: _aiConversations.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (_, index) {
+                        final conversation = _aiConversations[index];
+                        final turns = conversation.messages
+                            .where((message) => message.role == 'user')
+                            .length;
+                        return ListTile(
+                          contentPadding: const EdgeInsets.only(left: 4),
+                          leading: const CircleAvatar(
+                            child: Icon(LucideIcons.sparkles, size: 17),
+                          ),
+                          title: Text(
+                            conversation.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            '${_conversationTime(conversation.updatedAt)} · $turns 轮',
+                          ),
+                          trailing: IconButton(
+                            tooltip: '删除这个对话',
+                            onPressed: () async {
+                              await _deleteAiConversation(conversation.id);
+                              setSheetState(() {});
+                            },
+                            icon: const Icon(LucideIcons.trash2, size: 18),
+                          ),
+                          onTap: () {
+                            Navigator.pop(sheetContext);
+                            _restoreAiConversation(conversation);
+                          },
+                        );
+                      },
                     ),
                   ),
-                )
-              else
-                Expanded(
-                  child: ListView.separated(
-                    itemCount: _aiConversations.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (_, index) {
-                      final conversation = _aiConversations[index];
-                      final turns = conversation.messages
-                          .where((message) => message.role == 'user')
-                          .length;
-                      return ListTile(
-                        contentPadding: const EdgeInsets.only(left: 4),
-                        leading: const CircleAvatar(
-                          child: Icon(LucideIcons.sparkles, size: 17),
-                        ),
-                        title: Text(
-                          conversation.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        subtitle: Text(
-                          '${_conversationTime(conversation.updatedAt)} · $turns 轮',
-                        ),
-                        trailing: IconButton(
-                          tooltip: '删除这个对话',
-                          onPressed: () async {
-                            await _deleteAiConversation(conversation.id);
-                            setSheetState(() {});
-                          },
-                          icon: const Icon(LucideIcons.trash2, size: 18),
-                        ),
-                        onTap: () {
-                          Navigator.pop(sheetContext);
-                          _restoreAiConversation(conversation);
-                        },
-                      );
-                    },
-                  ),
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+    if (nextTab == 'search' && mounted) await _showHistory();
+  }
 
   Future<void> _open(SearchPlatform platform) async {
     if (_keyword.isEmpty || _opening) return;
@@ -2323,107 +2343,127 @@ class _SearchHomePageState extends State<SearchHomePage> {
     }
   }
 
-  Future<void> _showHistory() => showModalBottomSheet<void>(
-    context: context,
-    backgroundColor: Theme.of(context).colorScheme.surface,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-    ),
-    clipBehavior: Clip.antiAlias,
-    builder: (sheetContext) => StatefulBuilder(
-      builder: (context, setSheetState) => Container(
-        padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
-        child: SafeArea(
-          top: false,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 38,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFD1D1D1),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-              ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  const Text(
-                    '搜索记录',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+  Future<void> _showHistory() async {
+    final nextTab = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, setSheetState) => Container(
+          padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD1D1D1),
+                    borderRadius: BorderRadius.circular(4),
                   ),
-                  const Spacer(),
-                  if (_history.isNotEmpty)
-                    TextButton(
-                      onPressed: () async {
-                        await _clearHistory();
-                        setSheetState(() {});
-                      },
-                      child: const Text('清空'),
+                ),
+                const SizedBox(height: 14),
+                SizedBox(
+                  width: double.infinity,
+                  child: SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(value: false, label: Text('搜索记录')),
+                      ButtonSegment(value: true, label: Text('AI 对话')),
+                    ],
+                    selected: const {false},
+                    showSelectedIcon: false,
+                    onSelectionChanged: (_) =>
+                        Navigator.pop(sheetContext, 'ai'),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    const Text(
+                      '搜索记录',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                ],
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                value: _privateSearch,
-                title: const Text(
-                  '隐私模式',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                ),
-                subtitle: const Text('开启后新搜索和 AI 对话不写入记录'),
-                onChanged: (value) async {
-                  await _setPrivateSearch(value);
-                  setSheetState(() {});
-                },
-              ),
-              const Divider(height: 1),
-              const SizedBox(height: 6),
-              if (_history.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 34),
-                  child: Text(
-                    '还没有搜索记录',
-                    style: TextStyle(color: Color(0xFF858585)),
-                  ),
-                )
-              else
-                Flexible(
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    itemCount: _history.length,
-                    separatorBuilder: (_, _) => const Divider(height: 1),
-                    itemBuilder: (_, index) {
-                      final keyword = _history[index];
-                      return ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: const Icon(
-                          Icons.history_rounded,
-                          color: Color(0xFF777777),
-                        ),
-                        title: Text(keyword),
-                        trailing: IconButton(
-                          tooltip: '删除这条记录',
-                          icon: const Icon(LucideIcons.x, size: 17),
-                          onPressed: () async {
-                            await _removeHistory(keyword);
-                            setSheetState(() {});
-                          },
-                        ),
-                        onTap: () {
-                          Navigator.pop(sheetContext);
-                          _useHistory(keyword);
+                    const Spacer(),
+                    if (_history.isNotEmpty)
+                      TextButton(
+                        onPressed: () async {
+                          await _clearHistory();
+                          setSheetState(() {});
                         },
-                      );
-                    },
-                  ),
+                        child: const Text('清空'),
+                      ),
+                  ],
                 ),
-            ],
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: _privateSearch,
+                  title: const Text(
+                    '隐私模式',
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text('开启后新搜索和 AI 对话不写入记录'),
+                  onChanged: (value) async {
+                    await _setPrivateSearch(value);
+                    setSheetState(() {});
+                  },
+                ),
+                const Divider(height: 1),
+                const SizedBox(height: 6),
+                if (_history.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 34),
+                    child: Text(
+                      '还没有搜索记录',
+                      style: TextStyle(color: Color(0xFF858585)),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      itemCount: _history.length,
+                      separatorBuilder: (_, _) => const Divider(height: 1),
+                      itemBuilder: (_, index) {
+                        final keyword = _history[index];
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: const Icon(
+                            Icons.history_rounded,
+                            color: Color(0xFF777777),
+                          ),
+                          title: Text(keyword),
+                          trailing: IconButton(
+                            tooltip: '删除这条记录',
+                            icon: const Icon(LucideIcons.x, size: 17),
+                            onPressed: () async {
+                              await _removeHistory(keyword);
+                              setSheetState(() {});
+                            },
+                          ),
+                          onTap: () {
+                            Navigator.pop(sheetContext);
+                            _useHistory(keyword);
+                          },
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
-  );
+    );
+    if (nextTab == 'ai' && mounted) await _showAiConversationHistory();
+  }
 
   Future<void> _openSettings() async {
     FocusScope.of(context).unfocus();
@@ -2707,7 +2747,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
                             width: 42,
                             height: 42,
                             child: IconButton(
-                              tooltip: _aiMode ? 'AI 历史对话' : '搜索历史',
+                              tooltip: '历史记录',
                               onPressed: _aiMode
                                   ? _showAiConversationHistory
                                   : _showHistory,

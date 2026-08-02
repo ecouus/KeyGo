@@ -414,7 +414,11 @@ void main() {
 
     await tester.pumpWidget(const SearchLauncherApp());
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('AI 历史对话'));
+    await tester.tap(find.byTooltip('历史记录'));
+    await tester.pumpAndSettle();
+    expect(find.text('搜索记录'), findsOneWidget);
+    expect(find.text('AI 对话'), findsOneWidget);
+    await tester.tap(find.text('AI 对话'));
     await tester.pumpAndSettle();
     expect(find.text('AI 历史对话'), findsOneWidget);
     expect(find.text('我的历史问题'), findsOneWidget);
@@ -425,7 +429,7 @@ void main() {
     expect(find.text('第一轮回答'), findsOneWidget);
     expect(find.text('第二轮问题'), findsOneWidget);
     expect(find.text('第二轮回答'), findsOneWidget);
-    await tester.tap(find.byTooltip('AI 历史对话').last);
+    await tester.tap(find.byTooltip('历史记录').last);
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('删除这个对话'));
