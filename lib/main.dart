@@ -664,9 +664,9 @@ const _defaultPlatforms = <SearchPlatform>[
     color: Color(0xFF1677FF),
     packageName: 'com.autonavi.minimap',
     deepLinkTemplate:
-        'https://uri.amap.com/search?keyword={keyword}&view=list&src=keygo&callnative=1',
+        'androidamap://poi?sourceApplication=KeyGo&keywords={keyword}&dev=0',
     fallbackDeepLinkTemplates: [
-      'androidamap://keywordNavi?sourceApplication=KeyGo&keyword={keyword}&style=2',
+      'https://uri.amap.com/search?keyword={keyword}&view=list&src=keygo&callnative=1',
     ],
     isEnabled: false,
   ),
@@ -692,7 +692,8 @@ const _defaultPlatforms = <SearchPlatform>[
     shortName: '闲',
     color: Color(0xFFFFD900),
     packageName: 'com.taobao.idlefish',
-    deepLinkTemplate: 'fleamarket://search?keyword={keyword}',
+    deepLinkTemplate:
+        'fleamarket://idle_search?flutter=true&flutter_animated=false&initSubPageTag=searchResult&searchReqFromPage=keygo&keyword={keyword}',
     fallbackDeepLinkTemplates: [
       'https://s.2.taobao.com/list/list.htm?q={keyword}',
     ],
@@ -723,7 +724,7 @@ const _defaultPlatforms = <SearchPlatform>[
     shortName: '豆',
     color: Color(0xFF2E963D),
     packageName: 'com.douban.frodo',
-    deepLinkTemplate: 'douban:///search?q={keyword}',
+    deepLinkTemplate: 'douban://douban.com/search/result?t=all&q={keyword}',
     fallbackDeepLinkTemplates: ['https://m.douban.com/search/?query={keyword}'],
     isEnabled: false,
   ),
@@ -742,9 +743,9 @@ const _defaultPlatforms = <SearchPlatform>[
     color: Color(0xFF1677D2),
     packageName: 'ctrip.android.view',
     deepLinkTemplate:
-        'ctrip://wireless/h5?url=https%3A%2F%2Fm.ctrip.com%2Fwebapp%2Fyou%2Fsearch%2F%3Fkeyword%3D{keyword}',
+        'ctrip://wireless/search_inquire?jumpHome=0&usewendao=0&sourcefrom=keygo&keyword={keyword}',
     fallbackDeepLinkTemplates: [
-      'https://m.ctrip.com/webapp/you/search/?keyword={keyword}',
+      'ctrip://wireless/rn_search/main.js?CRNModuleName=CtripApp&CRNType=1&sourceFrom=keygo&keyword={keyword}',
     ],
     isEnabled: false,
   ),
@@ -781,7 +782,7 @@ const _additionalBuiltInPackages = <String>{
   'ctrip.android.view',
   'com.netease.cloudmusic',
 };
-const _platformCatalogVersion = 1;
+const _platformCatalogVersion = 2;
 
 class SearchProfile {
   const SearchProfile({
@@ -890,7 +891,14 @@ SearchProfile _mergeAdditionalBuiltIns(SearchProfile profile) {
   };
   if (allowedPackages.isEmpty) return profile;
 
-  final existingPackages = profile.platforms
+  final refreshedPlatforms = profile.platforms.map((platform) {
+    if (!allowedPackages.contains(platform.packageName)) return platform;
+    final currentDefault = _defaultPlatforms
+        .where((item) => item.packageName == platform.packageName)
+        .firstOrNull;
+    return currentDefault?.copyWith(isEnabled: platform.isEnabled) ?? platform;
+  }).toList();
+  final existingPackages = refreshedPlatforms
       .map((platform) => platform.packageName)
       .toSet();
   final additions = _defaultPlatforms.where(
@@ -898,14 +906,16 @@ SearchProfile _mergeAdditionalBuiltIns(SearchProfile profile) {
         allowedPackages.contains(platform.packageName) &&
         !existingPackages.contains(platform.packageName),
   );
-  if (additions.isEmpty) return profile;
+  if (additions.isEmpty) {
+    return profile.copyWith(platforms: refreshedPlatforms);
+  }
 
-  final chatGpt = profile.platforms
+  final chatGpt = refreshedPlatforms
       .where((platform) => platform.packageName == 'com.openai.chatgpt')
       .toList();
   return profile.copyWith(
     platforms: [
-      ...profile.platforms.where(
+      ...refreshedPlatforms.where(
         (platform) => platform.packageName != 'com.openai.chatgpt',
       ),
       ...additions,

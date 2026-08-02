@@ -5,7 +5,7 @@
 - The current stable baseline is `v2.0.0` (`2.0.0+59`).
 - The next stable release must be `v2.0.1`, followed by sequential patch releases.
 - Unapproved test builds use sequential `v0.0.x` preview names and do not receive Git tags or GitHub Releases.
-- Android build numbers always increase across previews and stable releases. The first preview after `v2.0.0` is `0.0.1+60`, so the approved `v2.0.1` build must use `2.0.1+61` or higher.
+- Android build numbers always increase across previews and stable releases. The latest preview after `v2.0.0` is `0.0.2+61`, so the approved `v2.0.1` build must use `2.0.1+62` or higher.
 - The Flutter version, APK filename, release record, and Git tag must use the same version: for example, `releases/KeyGo-v2.0.1-arm64-v8a.apk` and `v2.0.1`.
 - Every release gets a new APK and Git tag. Existing release APKs and tags must not be overwritten or moved.
 
