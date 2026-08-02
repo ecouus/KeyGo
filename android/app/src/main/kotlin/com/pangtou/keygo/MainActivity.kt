@@ -1,14 +1,12 @@
 package com.pangtou.keygo
 
 import android.content.ActivityNotFoundException
+import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.Drawable
+import android.os.Bundle
 import android.net.Uri
-import android.content.pm.PackageManager
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import io.flutter.embedding.android.FlutterActivity
@@ -16,14 +14,47 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val backupPickerRequestCode = 4401
+    private val backupMaxBytes = 5 * 1024 * 1024
     private val channelName = "aggregate_search/app_launcher"
+    private var methodChannel: MethodChannel? = null
+    private var pendingSharedText: String? = null
+    private var pendingBackupResult: MethodChannel.Result? = null
+    private var appIconLoader: AppIconLoader? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        pendingSharedText = sharedTextFromIntent(intent)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        sharedTextFromIntent(intent)?.let { text ->
+            val channel = methodChannel
+            if (channel == null) {
+                pendingSharedText = text
+            } else {
+                channel.invokeMethod("sharedText", text)
+            }
+        }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
-            .setMethodCallHandler { call, result ->
+        methodChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+            .also { channel -> channel.setMethodCallHandler { call, result ->
                 when (call.method) {
                     "showKeyboard" -> { showKeyboard(); result.success(null) }
+                    "getInitialSharedText" -> {
+                        val text = pendingSharedText
+                        pendingSharedText = null
+                        result.success(text)
+                    }
+                    "getAppVersion" -> result.success(
+                        packageManager.getPackageInfo(packageName, 0).versionName,
+                    )
+                    "pickBackupFile" -> pickBackupFile(result)
                     "openSearch" -> {
                         val packageName = call.argument<String>("packageName")
                         val deepLinks = call.argument<List<String>>("deepLinks")
@@ -51,36 +82,91 @@ class MainActivity : FlutterActivity() {
                             ),
                         )
                     }
-                    "diagnoseSearch" -> {
-                        val packageName = call.argument<String>("packageName")
-                        val deepLinks = call.argument<List<String>>("deepLinks")
-                            ?: listOfNotNull(call.argument<String>("deepLink"))
-                        val targetActivity = call.argument<String>("targetActivity")
-                        val intentAction = call.argument<String>("intentAction")
-                            ?: Intent.ACTION_VIEW
-                        val mimeType = call.argument<String>("mimeType")
-                        if (packageName.isNullOrBlank() || deepLinks.isEmpty()) {
-                            result.error("INVALID_ARGUMENT", "Missing app launch data", null)
-                            return@setMethodCallHandler
-                        }
-                        result.success(
-                            diagnoseSearch(
-                                packageName,
-                                deepLinks,
-                                targetActivity,
-                                intentAction,
-                                mimeType,
-                            ),
-                        )
-                    }
                     "openUri" -> {
                         val uri = call.argument<String>("uri")
                         result.success(uri?.let(::openUri) ?: false)
                     }
-                    "getAppIcon" -> result.success(call.argument<String>("packageName")?.let { appIconBytes(it) })
+                    "getAppIcon" -> {
+                        val packageName = call.argument<String>("packageName")
+                        if (packageName.isNullOrBlank()) {
+                            result.success(null)
+                        } else {
+                            val loader = appIconLoader
+                                ?: AppIconLoader(applicationContext).also { appIconLoader = it }
+                            loader.load(packageName, result::success)
+                        }
+                    }
+                    "isPackageInstalled" -> result.success(
+                        call.argument<String>("packageName")
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let(::isPackageInstalled)
+                            ?: false,
+                    )
                     else -> result.notImplemented()
                 }
+            } }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        pendingBackupResult?.error("ENGINE_DETACHED", "Flutter engine detached", null)
+        pendingBackupResult = null
+        methodChannel?.setMethodCallHandler(null)
+        methodChannel = null
+        appIconLoader?.close()
+        appIconLoader = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    @Deprecated("Uses the platform document picker result callback.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != backupPickerRequestCode) return
+        val result = pendingBackupResult ?: return
+        pendingBackupResult = null
+        if (resultCode != Activity.RESULT_OK || data?.data == null) {
+            result.success(null)
+            return
+        }
+        try {
+            val stream = contentResolver.openInputStream(data.data!!)
+                ?: throw IllegalStateException("Cannot open selected file")
+            val output = java.io.ByteArrayOutputStream()
+            stream.use { input ->
+                val buffer = ByteArray(8 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    if (output.size() + count > backupMaxBytes) {
+                        throw IllegalArgumentException("Backup file exceeds 5 MB")
+                    }
+                    output.write(buffer, 0, count)
+                }
             }
+            result.success(output.toString(Charsets.UTF_8.name()))
+        } catch (error: Exception) {
+            result.error("READ_BACKUP_FAILED", error.message, null)
+        }
+    }
+
+    private fun pickBackupFile(result: MethodChannel.Result) {
+        if (pendingBackupResult != null) {
+            result.error("PICKER_BUSY", "A backup picker is already open", null)
+            return
+        }
+        pendingBackupResult = result
+        try {
+            startActivityForResult(
+                Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/json", "text/plain"))
+                },
+                backupPickerRequestCode,
+            )
+        } catch (error: Exception) {
+            pendingBackupResult = null
+            result.error("OPEN_PICKER_FAILED", error.message, null)
+        }
     }
 
     private fun showKeyboard() {
@@ -104,22 +190,14 @@ class MainActivity : FlutterActivity() {
     ): String {
         if (!isPackageInstalled(packageName)) return "notInstalled"
         deepLinks.forEach { deepLink ->
-            val uri = Uri.parse(deepLink)
-            val searchIntent = Intent(intentAction).apply {
-                if (intentAction == Intent.ACTION_VIEW) {
-                    data = uri
-                } else if (!mimeType.isNullOrBlank()) {
-                    type = mimeType
-                }
-                setPackage(packageName)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (!targetActivity.isNullOrBlank()) {
-                    component = ComponentName(packageName, targetActivity)
-                }
-                intentExtras.forEach { (key, value) ->
-                    putExtra(key, value)
-                }
-            }
+            val searchIntent = buildSearchIntent(
+                packageName,
+                deepLink,
+                targetActivity,
+                intentExtras,
+                intentAction,
+                mimeType,
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             try {
                 startActivity(searchIntent)
                 return "search"
@@ -139,40 +217,35 @@ class MainActivity : FlutterActivity() {
         false
     }
 
-    private fun diagnoseSearch(
+    private fun buildSearchIntent(
         packageName: String,
-        deepLinks: List<String>,
+        deepLink: String,
         targetActivity: String?,
+        intentExtras: Map<String, String>,
         intentAction: String,
         mimeType: String?,
-    ): Map<String, Any> {
-        val installed = isPackageInstalled(packageName)
-        if (!installed) return mapOf(
-            "status" to "notInstalled",
-            "installed" to false,
-            "deepLinkSupported" to false
-        )
-
-        val supported = deepLinks.any { deepLink ->
-            val intent = Intent(intentAction, Uri.parse(deepLink)).apply {
-                if (intentAction != Intent.ACTION_VIEW && !mimeType.isNullOrBlank()) {
-                    type = mimeType
-                }
-                setPackage(packageName)
-                if (!targetActivity.isNullOrBlank()) {
-                    component = ComponentName(packageName, targetActivity)
-                }
-            }
-            packageManager.queryIntentActivities(
-                intent,
-                PackageManager.MATCH_DEFAULT_ONLY
-            ).isNotEmpty()
+    ): Intent = Intent(intentAction).apply {
+        if (intentAction == Intent.ACTION_VIEW) {
+            data = Uri.parse(deepLink)
+        } else if (!mimeType.isNullOrBlank()) {
+            type = mimeType
         }
-        return mapOf(
-            "status" to if (supported) "ready" else "homeOnly",
-            "installed" to true,
-            "deepLinkSupported" to supported
-        )
+        setPackage(packageName)
+        if (!targetActivity.isNullOrBlank()) {
+            component = ComponentName(packageName, targetActivity)
+        }
+        intentExtras.forEach { (key, value) -> putExtra(key, value) }
+    }
+
+    private fun sharedTextFromIntent(intent: Intent?): String? {
+        if (intent == null) return null
+        if (!intent.type.orEmpty().startsWith("text/", ignoreCase = true)) return null
+        val text = when (intent.action) {
+            Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+            else -> null
+        }
+        return SharedTextPolicy.normalize(intent.type, text)
     }
 
     private fun openUri(uri: String): Boolean = try {
@@ -182,15 +255,4 @@ class MainActivity : FlutterActivity() {
         false
     }
 
-    private fun appIconBytes(packageName: String): ByteArray? = try {
-        val bitmap = packageManager.getApplicationIcon(packageName).toBitmap()
-        java.io.ByteArrayOutputStream().use { output -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, output); output.toByteArray() }
-    } catch (_: Exception) { null }
-
-    private fun Drawable.toBitmap(): Bitmap {
-        if (this is android.graphics.drawable.BitmapDrawable) return bitmap
-        val width = if (intrinsicWidth > 0) intrinsicWidth else 128
-        val height = if (intrinsicHeight > 0) intrinsicHeight else 128
-        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap -> setBounds(0, 0, bitmap.width, bitmap.height); draw(Canvas(bitmap)) }
-    }
 }

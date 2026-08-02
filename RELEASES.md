@@ -2,15 +2,16 @@
 
 ## Versioning policy
 
-- The current stable baseline is `v2.0.0` (`2.0.0+59`).
-- The next stable release must be `v2.0.1`, followed by sequential patch releases.
+- The current stable baseline is `v2.0.2` (`2.0.2+4086`).
+- The next stable release must be `v2.0.3`, followed by sequential patch releases.
 - Unapproved test builds use sequential `v0.0.x` preview names and do not receive Git tags or GitHub Releases.
-- Android build numbers always increase across previews and stable releases. The latest preview after `v2.0.0` is `0.0.2+61`, so the approved `v2.0.1` build must use `2.0.1+62` or higher.
+- Android build numbers always increase across previews and stable releases. The latest preview before this release is `0.0.26+4085`; `v2.0.2` uses `2.0.2+4086`.
 - The Flutter version, APK filename, release record, and Git tag must use the same version: for example, `releases/KeyGo-v2.0.1-arm64-v8a.apk` and `v2.0.1`.
 - Every release gets a new APK and Git tag. Existing release APKs and tags must not be overwritten or moved.
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v2.0.2 | `releases/KeyGo-v2.0.2-arm64-v8a.apk` | Adds the platform template library, installed-app filtering, configuration backup/import, Android share and process-text entry points, and AI conversation history. |
 | v2.0.0 | `releases/KeyGo-v2.0.0-arm64-v8a.apk` | Current stable release with rounded neutral UI, cancellable AI web search, platform diagnostics, multiple search profiles, and corrected route keyboard focus. |
 | v1.19.1 | `releases/KeyGo-v1.19.1-arm64-v8a.apk` | Places ChatGPT last and disabled by default; makes platform names single-line and enabled switches green. |
 | v1.19.0 | `releases/KeyGo-v1.19.0-arm64-v8a.apk` | Adds ChatGPT, per-platform enable switches, hidden package IDs, and refined configuration list alignment. |

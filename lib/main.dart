@@ -1,4 +1,7 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -7,8 +10,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shadcn_ui/shadcn_ui.dart' hide LucideIcons;
+
+import 'models/action_identity.dart';
+import 'platform_catalog.dart';
+import 'platform_installation_service.dart';
+import 'services/ai_fallback_policy.dart';
+import 'services/ai_conversation_store.dart';
+import 'services/config_backup_service.dart';
 
 void main() => runApp(const SearchLauncherApp());
 
@@ -20,6 +32,7 @@ class AiSettings {
     required this.apiUrl,
     required this.model,
     required this.systemPrompt,
+    required this.connectivityMode,
   });
 
   static const defaults = AiSettings(
@@ -27,23 +40,27 @@ class AiSettings {
     apiUrl: 'https://api.openai.com/v1',
     model: '',
     systemPrompt: _defaultAiPrompt,
+    connectivityMode: AiConnectivityMode.webRequired,
   );
 
   final bool enabled;
   final String apiUrl;
   final String model;
   final String systemPrompt;
+  final AiConnectivityMode connectivityMode;
 
   AiSettings copyWith({
     bool? enabled,
     String? apiUrl,
     String? model,
     String? systemPrompt,
+    AiConnectivityMode? connectivityMode,
   }) => AiSettings(
     enabled: enabled ?? this.enabled,
     apiUrl: apiUrl ?? this.apiUrl,
     model: model ?? this.model,
     systemPrompt: systemPrompt ?? this.systemPrompt,
+    connectivityMode: connectivityMode ?? this.connectivityMode,
   );
 }
 
@@ -59,6 +76,7 @@ class AiSettingsStore {
   static const _urlKey = 'ai_api_url';
   static const _modelKey = 'ai_model';
   static const _promptKey = 'ai_system_prompt';
+  static const _connectivityKey = 'ai_connectivity_mode';
   static const _secureStorage = FlutterSecureStorage();
 
   static Future<(AiSettings, String)> load() async {
@@ -70,6 +88,9 @@ class AiSettingsStore {
         apiUrl: prefs.getString(_urlKey) ?? AiSettings.defaults.apiUrl,
         model: prefs.getString(_modelKey) ?? '',
         systemPrompt: prefs.getString(_promptKey) ?? _defaultAiPrompt,
+        connectivityMode: prefs.getString(_connectivityKey) == 'webPreferred'
+            ? AiConnectivityMode.webPreferred
+            : AiConnectivityMode.webRequired,
       ),
       key,
     );
@@ -82,6 +103,7 @@ class AiSettingsStore {
       prefs.setString(_urlKey, settings.apiUrl),
       prefs.setString(_modelKey, settings.model),
       prefs.setString(_promptKey, settings.systemPrompt),
+      prefs.setString(_connectivityKey, settings.connectivityMode.name),
       _secureStorage.write(key: _keyName, value: apiKey),
     ]);
   }
@@ -142,7 +164,10 @@ class AiClient {
       ..sort();
   }
 
-  static Future<void> test(AiSettings settings, String key) async {
+  static Future<AiAnswerConnectivity> test(
+    AiSettings settings,
+    String key,
+  ) async {
     final response = await http
         .post(
           Uri.parse(_responsesEndpoint(settings.apiUrl)),
@@ -163,10 +188,39 @@ class AiClient {
         )
         .timeout(const Duration(seconds: 30));
     if (response.statusCode < 200 || response.statusCode >= 300) {
+      final failure = AiFallbackPolicy.classifyHttpFailure(
+        response.statusCode,
+        response.body,
+      );
+      if (AiFallbackPolicy.mayRetryWithoutWeb(
+        mode: settings.connectivityMode,
+        failure: failure,
+      )) {
+        final fallback = await http
+            .post(
+              Uri.parse(_responsesEndpoint(settings.apiUrl)),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $key',
+              },
+              body: jsonEncode({
+                'model': settings.model,
+                'instructions': settings.systemPrompt,
+                'input': '只回复 OK。',
+                'max_output_tokens': 32,
+              }),
+            )
+            .timeout(const Duration(seconds: 30));
+        if (fallback.statusCode >= 200 && fallback.statusCode < 300) {
+          return AiAnswerConnectivity.notWebSearched;
+        }
+        throw StateError(_serverError(fallback));
+      }
       throw StateError(
         '${_serverError(response)}；该接口或模型可能不支持 Responses API web_search',
       );
     }
+    return AiAnswerConnectivity.webSearched;
   }
 }
 
@@ -177,6 +231,7 @@ class AiRequestCancelled implements Exception {
 class AiRequest {
   final http.Client _client = http.Client();
   bool _cancelled = false;
+  AiAnswerConnectivity answerConnectivity = AiAnswerConnectivity.webSearched;
 
   void cancel() {
     if (_cancelled) return;
@@ -191,41 +246,67 @@ class AiRequest {
     List<Map<String, String>> history,
   ) async* {
     final now = DateTime.now().toIso8601String().split('T').first;
-    final request =
-        http.Request(
-            'POST',
-            Uri.parse(AiClient._responsesEndpoint(settings.apiUrl)),
-          )
-          ..headers.addAll({
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $key',
-            'Accept': 'text/event-stream',
-          })
-          ..body = jsonEncode({
-            'model': settings.model,
-            'instructions':
-                '${settings.systemPrompt}\n\n当前日期：$now\n必须使用网页搜索并提供真实来源。',
-            'input': [
-              ...history,
-              {'role': 'user', 'content': question},
-            ],
-            'tools': [
-              {'type': 'web_search'},
-            ],
-            'tool_choice': 'required',
-            'include': ['web_search_call.action.sources'],
-            'stream': true,
-          });
+    http.Request buildRequest({required bool useWebSearch}) {
+      final payload = <String, dynamic>{
+        'model': settings.model,
+        'instructions': useWebSearch
+            ? '${settings.systemPrompt}\n\n当前日期：$now\n必须使用网页搜索并提供真实来源。'
+            : '${settings.systemPrompt}\n\n当前日期：$now\n当前接口明确不支持网页搜索。本次回答不得声称已联网，不得伪造来源或时效信息。',
+        'input': [
+          ...history,
+          {'role': 'user', 'content': question},
+        ],
+        'stream': true,
+        if (useWebSearch) ...{
+          'tools': [
+            {'type': 'web_search'},
+          ],
+          'tool_choice': 'required',
+          'include': ['web_search_call.action.sources'],
+        },
+      };
+      return http.Request(
+          'POST',
+          Uri.parse(AiClient._responsesEndpoint(settings.apiUrl)),
+        )
+        ..headers.addAll({
+          'Content-Type': 'application/json',
+          'Authorization': 'Bearer $key',
+          'Accept': 'text/event-stream',
+        })
+        ..body = jsonEncode(payload);
+    }
 
     try {
-      final response = await _client
-          .send(request)
+      var response = await _client
+          .send(buildRequest(useWebSearch: true))
           .timeout(const Duration(seconds: 30));
       if (response.statusCode < 200 || response.statusCode >= 300) {
         final body = await response.stream.bytesToString();
-        throw StateError(
-          '${AiClient._serverError(http.Response(body, response.statusCode))}；该接口或模型可能不支持 Responses API web_search',
+        final failure = AiFallbackPolicy.classifyHttpFailure(
+          response.statusCode,
+          body,
         );
+        if (!AiFallbackPolicy.mayRetryWithoutWeb(
+          mode: settings.connectivityMode,
+          failure: failure,
+        )) {
+          throw StateError(
+            '${AiClient._serverError(http.Response(body, response.statusCode))}；该接口或模型可能不支持 Responses API web_search',
+          );
+        }
+        answerConnectivity = AiAnswerConnectivity.notWebSearched;
+        response = await _client
+            .send(buildRequest(useWebSearch: false))
+            .timeout(const Duration(seconds: 30));
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          final fallbackBody = await response.stream.bytesToString();
+          throw StateError(
+            AiClient._serverError(
+              http.Response(fallbackBody, response.statusCode),
+            ),
+          );
+        }
       }
       final sources = <String, String>{};
       await for (final line
@@ -529,6 +610,7 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
 
 class SearchPlatform {
   const SearchPlatform({
+    this.id,
     required this.name,
     required this.shortName,
     required this.color,
@@ -544,6 +626,7 @@ class SearchPlatform {
     this.isEnabled = true,
   });
 
+  final String? id;
   final String name;
   final String shortName;
   final Color color;
@@ -565,6 +648,7 @@ class SearchPlatform {
   final bool isEnabled;
 
   SearchPlatform copyWith({bool? isEnabled}) => SearchPlatform(
+    id: id,
     name: name,
     shortName: shortName,
     color: color,
@@ -598,11 +682,28 @@ class SearchPlatform {
   Map<String, String> buildIntentExtras(String keyword) => intentExtras.map(
     (key, value) => MapEntry(
       key,
-      value.replaceAll('{keyword}', Uri.encodeQueryComponent(keyword)),
+      value
+          .replaceAll('{encodedKeyword}', Uri.encodeQueryComponent(keyword))
+          .replaceAll('{keyword}', keyword),
     ),
   );
 
+  Map<String, dynamic> get _identityJson => {
+    'packageName': packageName,
+    'deepLinkTemplate': deepLinkTemplate,
+    'fallbackDeepLinkTemplates': fallbackDeepLinkTemplates,
+    'targetActivity': targetActivity,
+    'intentExtras': intentExtras,
+    'intentAction': intentAction,
+    'mimeType': mimeType,
+  };
+
+  String get stableId => ActionIdentity.isValid(id)
+      ? id!
+      : ActionIdentity.stableId(_identityJson, builtIn: isBuiltIn);
+
   Map<String, dynamic> toJson() => {
+    'id': stableId,
     'name': name,
     'shortName': shortName,
     'color': color.toARGB32(),
@@ -619,6 +720,7 @@ class SearchPlatform {
   };
 
   factory SearchPlatform.fromJson(Map<String, dynamic> json) => SearchPlatform(
+    id: json['id'] as String?,
     name: json['name'] as String,
     shortName: json['shortName'] as String? ?? (json['name'] as String)[0],
     color: Color(json['color'] as int? ?? 0xFF555555),
@@ -1082,10 +1184,15 @@ class SearchHomePage extends StatefulWidget {
 
 class _SearchHomePageState extends State<SearchHomePage> {
   static const _channel = MethodChannel('aggregate_search/app_launcher');
+  static const _installationService = PlatformInstallationService();
+  static final _conversationStore = AiConversationStore();
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
   String _keyword = '';
   List<String> _history = [];
+  bool _privateSearch = false;
+  bool _installedOnly = false;
+  Map<String, bool> _installationStatus = const {};
   List<SearchProfile> _profiles = _initialProfiles(_defaultPlatforms);
   String _activeProfileId = 'all';
   bool _opening = false;
@@ -1095,27 +1202,67 @@ class _SearchHomePageState extends State<SearchHomePage> {
   String _aiAnswer = '';
   String? _aiError;
   bool _aiLoading = false;
+  AiAnswerConnectivity _aiConnectivity = AiAnswerConnectivity.webSearched;
   AiRequest? _aiRequest;
-  final List<Map<String, String>> _aiConversation = [];
+  List<AiConversation> _aiConversations = [];
+  AiConversation? _activeAiConversation;
 
   SearchProfile get _activeProfile => _profiles.firstWhere(
     (profile) => profile.id == _activeProfileId,
     orElse: () => _profiles.first,
   );
 
-  List<SearchPlatform> get _platforms =>
-      _activeProfile.platforms.where((platform) => platform.isEnabled).toList();
+  List<SearchPlatform> get _platforms => _activeProfile.platforms
+      .where(
+        (platform) =>
+            platform.isEnabled &&
+            (!_installedOnly ||
+                _installationStatus[platform.packageName] == true),
+      )
+      .toList();
 
   @override
   void initState() {
     super.initState();
+    _channel.setMethodCallHandler((call) async {
+      if (call.method == 'sharedText') {
+        _receiveSharedText(call.arguments as String?);
+      }
+    });
     _loadLocalData();
     _loadAiSettings();
+    _loadAiConversations();
+    _loadInitialSharedText();
     _requestFocusAndKeyboard();
     _controller.addListener(() {
       final value = _controller.text.trim();
       if (value != _keyword) setState(() => _keyword = value);
     });
+  }
+
+  Future<void> _loadInitialSharedText() async {
+    try {
+      final text = await _channel.invokeMethod<String>('getInitialSharedText');
+      _receiveSharedText(text);
+    } catch (_) {}
+  }
+
+  void _receiveSharedText(String? text) {
+    final value = text?.trim() ?? '';
+    if (value.isEmpty || !mounted) return;
+    _stopAiRequest();
+    _controller.value = TextEditingValue(
+      text: value,
+      selection: TextSelection.collapsed(offset: value.length),
+    );
+    setState(() {
+      _aiMode = false;
+      _aiAnswer = '';
+      _aiError = null;
+      _aiConnectivity = AiAnswerConnectivity.webSearched;
+      _activeAiConversation = null;
+    });
+    _requestFocusAndKeyboard();
   }
 
   Future<void> _loadAiSettings() async {
@@ -1128,9 +1275,15 @@ class _SearchHomePageState extends State<SearchHomePage> {
           _aiMode = false;
           _aiAnswer = '';
           _aiError = null;
+          _activeAiConversation = null;
         }
       });
     }
+  }
+
+  Future<void> _loadAiConversations() async {
+    final conversations = await _conversationStore.load();
+    if (mounted) setState(() => _aiConversations = conversations);
   }
 
   Future<void> _runAiSearch() async {
@@ -1147,7 +1300,30 @@ class _SearchHomePageState extends State<SearchHomePage> {
     }
     await _saveSearch(question);
     if (!mounted) return;
+    final previousMessages = List<AiChatMessage>.from(
+      _activeAiConversation?.messages ?? const [],
+    );
+    final now = DateTime.now();
+    final conversation =
+        _activeAiConversation ??
+        AiConversation(
+          id: 'chat-${now.microsecondsSinceEpoch}',
+          title: question.length > 28
+              ? '${question.substring(0, 28)}…'
+              : question,
+          createdAt: now,
+          updatedAt: now,
+          messages: const [],
+        );
+    final withQuestion = conversation.copyWith(
+      updatedAt: now,
+      messages: [
+        ...conversation.messages,
+        AiChatMessage(role: 'user', content: question, createdAt: now),
+      ],
+    );
     setState(() {
+      _activeAiConversation = withQuestion;
       _aiLoading = true;
       _aiAnswer = '';
       _aiError = null;
@@ -1161,12 +1337,22 @@ class _SearchHomePageState extends State<SearchHomePage> {
         _aiSettings,
         _aiKey,
         question,
-        List<Map<String, String>>.from(_aiConversation),
+        previousMessages
+            .map(
+              (message) => {'role': message.role, 'content': message.content},
+            )
+            .toList(),
       )) {
         if (!mounted || _aiRequest != request) return;
-        setState(() => _aiAnswer += token);
+        setState(() {
+          _aiAnswer += token;
+          _aiConnectivity = request.answerConnectivity;
+        });
       }
       completed = true;
+      if (mounted && _aiRequest == request) {
+        setState(() => _aiConnectivity = request.answerConnectivity);
+      }
     } on AiRequestCancelled {
       // The user explicitly stopped or closed this request.
     } catch (error) {
@@ -1179,14 +1365,39 @@ class _SearchHomePageState extends State<SearchHomePage> {
           _aiLoading = false;
           _aiRequest = null;
           if (completed && _aiAnswer.isNotEmpty) {
-            _aiConversation.addAll([
-              {'role': 'user', 'content': question},
-              {'role': 'assistant', 'content': _aiAnswer},
-            ]);
+            final active = _activeAiConversation;
+            if (active != null) {
+              final completedAnswer = _aiAnswer;
+              _activeAiConversation = active.copyWith(
+                updatedAt: DateTime.now(),
+                messages: [
+                  ...active.messages,
+                  AiChatMessage(
+                    role: 'assistant',
+                    content: completedAnswer,
+                    createdAt: DateTime.now(),
+                    connectivity: _aiConnectivity.name,
+                  ),
+                ],
+              );
+              _aiAnswer = '';
+            }
           }
         });
+        await _persistActiveAiConversation();
       }
     }
+  }
+
+  Future<void> _persistActiveAiConversation() async {
+    final conversation = _activeAiConversation;
+    if (_privateSearch ||
+        conversation == null ||
+        conversation.messages.isEmpty) {
+      return;
+    }
+    final conversations = await _conversationStore.upsert(conversation);
+    if (mounted) setState(() => _aiConversations = conversations);
   }
 
   void _stopAiRequest() {
@@ -1218,7 +1429,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
       _aiMode = false;
       _aiAnswer = '';
       _aiError = null;
-      _aiConversation.clear();
+      _activeAiConversation = null;
     });
   }
 
@@ -1228,14 +1439,57 @@ class _SearchHomePageState extends State<SearchHomePage> {
       _aiMode = true;
       _aiError = null;
       _aiAnswer = '';
-      _aiConversation.clear();
+      _activeAiConversation = null;
     });
     _runAiSearch();
+  }
+
+  void _newAiConversation() {
+    _stopAiRequest();
+    _controller.clear();
+    setState(() {
+      _aiMode = true;
+      _aiAnswer = '';
+      _aiError = null;
+      _activeAiConversation = null;
+    });
+    _requestFocusAndKeyboard();
+  }
+
+  void _restoreAiConversation(AiConversation conversation) {
+    _stopAiRequest();
+    _controller.clear();
+    setState(() {
+      _aiMode = true;
+      _aiAnswer = '';
+      _aiError = null;
+      _activeAiConversation = conversation;
+      final assistant = conversation.messages
+          .where((message) => message.role == 'assistant')
+          .lastOrNull;
+      _aiConnectivity =
+          assistant?.connectivity == AiAnswerConnectivity.notWebSearched.name
+          ? AiAnswerConnectivity.notWebSearched
+          : AiAnswerConnectivity.webSearched;
+    });
+  }
+
+  Future<void> _deleteAiConversation(String id) async {
+    final conversations = await _conversationStore.delete(id);
+    if (!mounted) return;
+    setState(() {
+      _aiConversations = conversations;
+      if (_activeAiConversation?.id == id) {
+        _activeAiConversation = null;
+        _aiAnswer = '';
+      }
+    });
   }
 
   @override
   void dispose() {
     _aiRequest?.cancel();
+    _channel.setMethodCallHandler(null);
     _controller.dispose();
     _focusNode.dispose();
     super.dispose();
@@ -1327,23 +1581,36 @@ class _SearchHomePageState extends State<SearchHomePage> {
       final profiles = decodedProfiles.isEmpty
           ? _initialProfiles(platforms)
           : decodedProfiles;
+      final needsActionIdMigration = profiles.any(
+        (profile) => profile.platforms.any(
+          (platform) => !ActionIdentity.isValid(platform.id),
+        ),
+      );
       final savedActive = prefs.getString('active_search_profile');
       final active = profiles.any((profile) => profile.id == savedActive)
           ? savedActive!
           : profiles.first.id;
-      if (needsCatalogMigration) {
+      if (needsCatalogMigration || needsActionIdMigration) {
         await prefs.setString(
           'search_profiles_v1',
           jsonEncode(profiles.map((profile) => profile.toJson()).toList()),
         );
-        await prefs.setInt('platform_catalog_version', _platformCatalogVersion);
+        if (needsCatalogMigration) {
+          await prefs.setInt(
+            'platform_catalog_version',
+            _platformCatalogVersion,
+          );
+        }
       }
       if (mounted) {
         setState(() {
           _history = prefs.getStringList('search_history') ?? [];
+          _privateSearch = prefs.getBool('private_search') ?? false;
+          _installedOnly = prefs.getBool('installed_only') ?? false;
           _profiles = profiles;
           _activeProfileId = active;
         });
+        await _refreshInstallationStatus();
       }
     } catch (_) {}
   }
@@ -1363,10 +1630,29 @@ class _SearchHomePageState extends State<SearchHomePage> {
     if (!_profiles.any((profile) => profile.id == profileId)) return;
     setState(() => _activeProfileId = profileId);
     await _persistProfiles();
+    await _refreshInstallationStatus();
+  }
+
+  Future<void> _refreshInstallationStatus() async {
+    final statuses = await _installationService.installationStatus(
+      _profiles.expand(
+        (profile) => profile.platforms.map((platform) => platform.packageName),
+      ),
+    );
+    if (mounted) setState(() => _installationStatus = statuses);
+  }
+
+  Future<void> _setInstalledOnly(bool value) async {
+    setState(() => _installedOnly = value);
+    await (await SharedPreferences.getInstance()).setBool(
+      'installed_only',
+      value,
+    );
+    if (value) await _refreshInstallationStatus();
   }
 
   Future<void> _saveSearch(String keyword) async {
-    if (keyword.isEmpty) return;
+    if (keyword.isEmpty || _privateSearch) return;
     final updated = [keyword, ..._history.where((item) => item != keyword)];
     if (updated.length > 20) updated.removeRange(20, updated.length);
     setState(() => _history = updated);
@@ -1385,6 +1671,23 @@ class _SearchHomePageState extends State<SearchHomePage> {
     } catch (_) {}
   }
 
+  Future<void> _removeHistory(String keyword) async {
+    final updated = _history.where((item) => item != keyword).toList();
+    setState(() => _history = updated);
+    await (await SharedPreferences.getInstance()).setStringList(
+      'search_history',
+      updated,
+    );
+  }
+
+  Future<void> _setPrivateSearch(bool value) async {
+    setState(() => _privateSearch = value);
+    await (await SharedPreferences.getInstance()).setBool(
+      'private_search',
+      value,
+    );
+  }
+
   void _useHistory(String keyword) {
     _controller.value = TextEditingValue(
       text: keyword,
@@ -1392,6 +1695,113 @@ class _SearchHomePageState extends State<SearchHomePage> {
     );
     _requestFocusAndKeyboard();
   }
+
+  String _conversationTime(DateTime time) {
+    final local = time.toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${local.month}月${local.day}日 ${two(local.hour)}:${two(local.minute)}';
+  }
+
+  Future<void> _showAiConversationHistory() => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Theme.of(context).colorScheme.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    clipBehavior: Clip.antiAlias,
+    builder: (sheetContext) => StatefulBuilder(
+      builder: (context, setSheetState) => Container(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * .78,
+        ),
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            children: [
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Theme.of(context).colorScheme.outlineVariant,
+                  borderRadius: BorderRadius.circular(4),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  const Text(
+                    'AI 历史对话',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                  ),
+                  const Spacer(),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(sheetContext);
+                      _newAiConversation();
+                    },
+                    icon: const Icon(LucideIcons.plus, size: 16),
+                    label: const Text('新对话'),
+                  ),
+                ],
+              ),
+              const Divider(height: 18),
+              if (_aiConversations.isEmpty)
+                const Expanded(
+                  child: Center(
+                    child: Text(
+                      '还没有 AI 历史对话',
+                      style: TextStyle(color: Color(0xFF858585)),
+                    ),
+                  ),
+                )
+              else
+                Expanded(
+                  child: ListView.separated(
+                    itemCount: _aiConversations.length,
+                    separatorBuilder: (_, _) => const Divider(height: 1),
+                    itemBuilder: (_, index) {
+                      final conversation = _aiConversations[index];
+                      final turns = conversation.messages
+                          .where((message) => message.role == 'user')
+                          .length;
+                      return ListTile(
+                        contentPadding: const EdgeInsets.only(left: 4),
+                        leading: const CircleAvatar(
+                          child: Icon(LucideIcons.sparkles, size: 17),
+                        ),
+                        title: Text(
+                          conversation.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                        subtitle: Text(
+                          '${_conversationTime(conversation.updatedAt)} · $turns 轮',
+                        ),
+                        trailing: IconButton(
+                          tooltip: '删除这个对话',
+                          onPressed: () async {
+                            await _deleteAiConversation(conversation.id);
+                            setSheetState(() {});
+                          },
+                          icon: const Icon(LucideIcons.trash2, size: 18),
+                        ),
+                        onTap: () {
+                          Navigator.pop(sheetContext);
+                          _restoreAiConversation(conversation);
+                        },
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
 
   Future<void> _open(SearchPlatform platform) async {
     if (_keyword.isEmpty || _opening) return;
@@ -1415,9 +1825,21 @@ class _SearchHomePageState extends State<SearchHomePage> {
     }
     if (!mounted) return;
     setState(() => _opening = false);
+    if (status == 'notInstalled') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('请先安装${platform.name}'),
+          action: SnackBarAction(
+            label: '去安装',
+            onPressed: () =>
+                _openAiUrl('market://details?id=${platform.packageName}'),
+          ),
+        ),
+      );
+      return;
+    }
     final message = switch (status) {
       'home' => '${platform.name}当前版本不支持直接搜索，已打开首页',
-      'notInstalled' => '请先安装${platform.name}',
       'error' => '暂时无法打开${platform.name}',
       _ => null,
     };
@@ -1430,14 +1852,14 @@ class _SearchHomePageState extends State<SearchHomePage> {
 
   Future<void> _showHistory() => showModalBottomSheet<void>(
     context: context,
-    backgroundColor: Colors.transparent,
+    backgroundColor: Theme.of(context).colorScheme.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    ),
+    clipBehavior: Clip.antiAlias,
     builder: (sheetContext) => StatefulBuilder(
       builder: (context, setSheetState) => Container(
         padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.surface,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-        ),
         child: SafeArea(
           top: false,
           child: Column(
@@ -1469,6 +1891,20 @@ class _SearchHomePageState extends State<SearchHomePage> {
                     ),
                 ],
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: _privateSearch,
+                title: const Text(
+                  '隐私模式',
+                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                ),
+                subtitle: const Text('开启后新搜索和 AI 对话不写入记录'),
+                onChanged: (value) async {
+                  await _setPrivateSearch(value);
+                  setSheetState(() {});
+                },
+              ),
+              const Divider(height: 1),
               const SizedBox(height: 6),
               if (_history.isEmpty)
                 const Padding(
@@ -1493,6 +1929,14 @@ class _SearchHomePageState extends State<SearchHomePage> {
                           color: Color(0xFF777777),
                         ),
                         title: Text(keyword),
+                        trailing: IconButton(
+                          tooltip: '删除这条记录',
+                          icon: const Icon(LucideIcons.x, size: 17),
+                          onPressed: () async {
+                            await _removeHistory(keyword);
+                            setSheetState(() {});
+                          },
+                        ),
                         onTap: () {
                           Navigator.pop(sheetContext);
                           _useHistory(keyword);
@@ -1519,8 +1963,10 @@ class _SearchHomePageState extends State<SearchHomePage> {
           activeProfileId: _activeProfileId,
           themeMode: widget.themeMode,
           displayMode: widget.displayMode,
+          installedOnly: _installedOnly,
           onThemeChanged: widget.onThemeChanged,
           onDisplayModeChanged: widget.onDisplayModeChanged,
+          onInstalledOnlyChanged: _setInstalledOnly,
         ),
       ),
     );
@@ -1530,8 +1976,10 @@ class _SearchHomePageState extends State<SearchHomePage> {
         _activeProfileId = updated.activeProfileId;
       });
       await _persistProfiles();
+      await _refreshInstallationStatus();
     }
     await _loadAiSettings();
+    await _loadAiConversations();
     _requestFocusAndKeyboard();
   }
 
@@ -1630,6 +2078,23 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         ),
                       ),
                       const SizedBox(width: 8),
+                      if (_aiSettings.enabled) ...[
+                        Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: colors.surfaceContainerHighest,
+                            shape: BoxShape.circle,
+                          ),
+                          child: IconButton(
+                            tooltip: 'AI 历史对话',
+                            onPressed: _showAiConversationHistory,
+                            icon: const Icon(LucideIcons.history, size: 19),
+                            color: colors.onSurface,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                      ],
                       Container(
                         width: 38,
                         height: 38,
@@ -1650,13 +2115,17 @@ class _SearchHomePageState extends State<SearchHomePage> {
               ),
               Expanded(
                 child: _aiMode
-                    ? _AiAnswerPanel(
-                        answer: _aiAnswer,
+                    ? _AiConversationPanel(
+                        messages: _activeAiConversation?.messages ?? const [],
+                        streamingAnswer: _aiAnswer,
                         error: _aiError,
                         isLoading: _aiLoading,
-                        onCopy: () =>
-                            Clipboard.setData(ClipboardData(text: _aiAnswer)),
+                        connectivity: _aiConnectivity,
+                        onCopy: (answer) =>
+                            Clipboard.setData(ClipboardData(text: answer)),
                         onOpenLink: _openAiUrl,
+                        onHistory: _showAiConversationHistory,
+                        onNewConversation: _newAiConversation,
                         onClose: _closeAiAnswer,
                         onStop: _stopAiRequest,
                       )
@@ -1727,9 +2196,13 @@ class _SearchHomePageState extends State<SearchHomePage> {
                         shape: BoxShape.circle,
                       ),
                       child: IconButton(
-                        tooltip: _keyword.isEmpty ? '搜索历史' : '清空',
+                        tooltip: _keyword.isEmpty
+                            ? (_aiMode ? 'AI 历史对话' : '搜索历史')
+                            : '清空',
                         onPressed: _keyword.isEmpty
-                            ? _showHistory
+                            ? (_aiMode
+                                  ? _showAiConversationHistory
+                                  : _showHistory)
                             : _controller.clear,
                         icon: Icon(
                           _keyword.isEmpty
@@ -1757,30 +2230,47 @@ class SettingsPage extends StatefulWidget {
     required this.activeProfileId,
     required this.themeMode,
     required this.displayMode,
+    required this.installedOnly,
     required this.onThemeChanged,
     required this.onDisplayModeChanged,
+    required this.onInstalledOnlyChanged,
   });
   final List<SearchProfile> profiles;
   final String activeProfileId;
   final ThemeMode themeMode;
   final PlatformDisplayMode displayMode;
+  final bool installedOnly;
   final ValueChanged<ThemeMode> onThemeChanged;
   final ValueChanged<PlatformDisplayMode> onDisplayModeChanged;
+  final ValueChanged<bool> onInstalledOnlyChanged;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
   static const _channel = MethodChannel('aggregate_search/app_launcher');
+  static final _conversationStore = AiConversationStore();
   late List<SearchProfile> _profiles = [...widget.profiles];
   late String _activeProfileId = widget.activeProfileId;
   late ThemeMode _selectedTheme = widget.themeMode;
   late PlatformDisplayMode _selectedDisplayMode = widget.displayMode;
+  late bool _installedOnly = widget.installedOnly;
+  String? _versionName;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _hideKeyboard());
+    _loadVersion();
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      final version = await _channel.invokeMethod<String>('getAppVersion');
+      if (mounted && version != null && version.isNotEmpty) {
+        setState(() => _versionName = version);
+      }
+    } catch (_) {}
   }
 
   Future<void> _hideKeyboard() async {
@@ -1831,6 +2321,148 @@ class _SettingsPageState extends State<SettingsPage> {
     if (selected != null) {
       setState(() => _selectedDisplayMode = selected);
       widget.onDisplayModeChanged(selected);
+    }
+  }
+
+  Future<void> _exportBackup() async {
+    var includeAiConversations = true;
+    final shouldExport = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('导出备份'),
+          content: CheckboxListTile(
+            contentPadding: EdgeInsets.zero,
+            value: includeAiConversations,
+            title: const Text('包含 AI 历史对话'),
+            subtitle: const Text('可能包含你在对话中输入的个人信息'),
+            onChanged: (value) =>
+                setDialogState(() => includeAiConversations = value ?? false),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('继续导出'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (shouldExport != true || !mounted) return;
+    final prefs = await SharedPreferences.getInstance();
+    final (ai, _) = await AiSettingsStore.load();
+    final conversations = includeAiConversations
+        ? await _conversationStore.load()
+        : const <AiConversation>[];
+    final backup = ConfigBackupService.encode(
+      ConfigBackupPayload(
+        profiles: _profiles.map((item) => item.toJson()).toList(),
+        activeProfileId: _activeProfileId,
+        history: prefs.getStringList('search_history') ?? const [],
+        aiSettings: {
+          'enabled': ai.enabled,
+          'apiUrl': ai.apiUrl,
+          'model': ai.model,
+          'systemPrompt': ai.systemPrompt,
+          'webSearchMode': ai.connectivityMode.name,
+        },
+        aiConversations: includeAiConversations
+            ? conversations.map((item) => item.toJson()).toList()
+            : null,
+      ),
+    );
+    final directory = await getTemporaryDirectory();
+    final date = DateTime.now().toIso8601String().split('T').first;
+    final file = File('${directory.path}/KeyGo-backup-$date.json');
+    await file.writeAsString(backup, flush: true);
+    await SharePlus.instance.share(
+      ShareParams(
+        subject: 'KeyGo 搜索配置备份',
+        text: 'KeyGo 配置备份（不包含 API Key）',
+        files: [XFile(file.path, mimeType: 'application/json')],
+      ),
+    );
+  }
+
+  Future<void> _importBackup() async {
+    try {
+      final source = await _channel.invokeMethod<String>('pickBackupFile');
+      if (source == null || !mounted) return;
+      final incoming = ConfigBackupService.decode(source);
+      if (!mounted) return;
+      final mode = await showDialog<BackupImportMode>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('导入方式'),
+          content: Text('备份中包含 ${incoming.profiles.length} 套搜索配置。'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(context, BackupImportMode.merge),
+              child: const Text('合并导入'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, BackupImportMode.replace),
+              child: const Text('覆盖导入'),
+            ),
+          ],
+        ),
+      );
+      if (mode == null || !mounted) return;
+      final imported = ConfigBackupService.import(
+        incoming: incoming,
+        mode: mode,
+        existingProfiles: _profiles.map((item) => item.toJson()).toList(),
+      );
+      final profiles = imported.profiles
+          .map((item) => SearchProfile.fromJson(item))
+          .toList();
+      final prefs = await SharedPreferences.getInstance();
+      if (imported.history != null) {
+        await prefs.setStringList('search_history', imported.history!);
+      }
+      if (imported.aiSettings case final ai?) {
+        final (current, key) = await AiSettingsStore.load();
+        await AiSettingsStore.save(
+          current.copyWith(
+            enabled: ai['enabled'] as bool?,
+            apiUrl: ai['apiUrl'] as String?,
+            model: ai['model'] as String?,
+            systemPrompt: ai['systemPrompt'] as String?,
+            connectivityMode: ai['webSearchMode'] == 'webPreferred'
+                ? AiConnectivityMode.webPreferred
+                : AiConnectivityMode.webRequired,
+          ),
+          key,
+        );
+      }
+      if (imported.aiConversations case final conversations?) {
+        await _conversationStore.importJson(
+          conversations,
+          replace: mode == BackupImportMode.replace,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _profiles = profiles;
+        _activeProfileId = imported.activeProfileId;
+      });
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('备份已导入，返回首页后生效')));
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text('无法恢复备份：$error')));
+      }
     }
   }
 
@@ -1944,6 +2576,26 @@ class _SettingsPageState extends State<SettingsPage> {
                       '${_profiles.length} 套 · ${_profiles.firstWhere((item) => item.id == _activeProfileId).name}',
                   onTap: _openSearchConfig,
                 ),
+                const Padding(
+                  padding: EdgeInsets.only(left: 68, right: 18),
+                  child: Divider(height: 1, color: Color(0xFFF0F0F0)),
+                ),
+                SwitchListTile(
+                  contentPadding: const EdgeInsets.only(left: 20, right: 12),
+                  secondary: const CircleAvatar(
+                    child: Icon(LucideIcons.smartphone, size: 19),
+                  ),
+                  value: _installedOnly,
+                  title: const Text(
+                    '仅显示已安装平台',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: const Text('首页隐藏当前手机中未安装的 App'),
+                  onChanged: (value) {
+                    setState(() => _installedOnly = value);
+                    widget.onInstalledOnlyChanged(value);
+                  },
+                ),
               ],
             ),
           ),
@@ -1963,6 +2615,38 @@ class _SettingsPageState extends State<SettingsPage> {
               title: 'AI 搜索',
               subtitle: '配置 API 与模型',
               onTap: _openAiSettings,
+            ),
+          ),
+          const SizedBox(height: 25),
+          const Text(
+            '数据',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: Color(0xFF8A8A8F),
+            ),
+          ),
+          const SizedBox(height: 8),
+          _SettingsCard(
+            child: Column(
+              children: [
+                _SettingsRow(
+                  icon: LucideIcons.copy,
+                  title: '导出并分享备份',
+                  subtitle: 'JSON 文件 · 可选分享到文件管理器',
+                  onTap: _exportBackup,
+                ),
+                const Padding(
+                  padding: EdgeInsets.only(left: 68, right: 18),
+                  child: Divider(height: 1, color: Color(0xFFF0F0F0)),
+                ),
+                _SettingsRow(
+                  icon: LucideIcons.clipboardPaste,
+                  title: '从文件导入备份',
+                  subtitle: '支持覆盖或合并搜索配置',
+                  onTap: _importBackup,
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 25),
@@ -1999,6 +2683,19 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
+          const SizedBox(height: 28),
+          if (_versionName case final version?)
+            Center(
+              child: Text(
+                '版本 $version',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Theme.of(
+                    context,
+                  ).colorScheme.onSurfaceVariant.withValues(alpha: .62),
+                ),
+              ),
+            ),
         ],
       ),
     ),
@@ -2019,7 +2716,6 @@ class SearchConfigurationPage extends StatefulWidget {
 }
 
 class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
-  static const _channel = MethodChannel('aggregate_search/app_launcher');
   late final List<SearchProfile> _profiles = [...widget.profiles];
   late String _activeProfileId = widget.activeProfileId;
 
@@ -2128,55 +2824,6 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
     });
   }
 
-  Future<void> _diagnose(SearchPlatform platform) async {
-    Map<dynamic, dynamic>? result;
-    try {
-      result = await _channel
-          .invokeMapMethod<dynamic, dynamic>('diagnoseSearch', {
-            'packageName': platform.packageName,
-            'deepLinks': platform.buildDeepLinks('KeyGo测试'),
-            'targetActivity': platform.targetActivity,
-            'intentExtras': platform.buildIntentExtras('KeyGo测试'),
-            'intentAction': platform.intentAction,
-            'mimeType': platform.mimeType,
-          });
-    } catch (_) {}
-    if (!mounted) return;
-    final status = result?['status'];
-    final (title, message, icon) = switch (status) {
-      'ready' => (
-        '跳转正常',
-        '${platform.name}已安装，并且当前搜索链接可被应用接收。',
-        LucideIcons.circleCheck,
-      ),
-      'homeOnly' => (
-        '仅能打开首页',
-        '${platform.name}已安装，但当前搜索链接没有匹配页面，建议更新 URL Scheme。',
-        LucideIcons.triangleAlert,
-      ),
-      'notInstalled' => (
-        '应用未安装',
-        '设备上没有检测到${platform.name}。',
-        LucideIcons.circleX,
-      ),
-      _ => ('诊断失败', '暂时无法读取${platform.name}的跳转状态。', LucideIcons.circleAlert),
-    };
-    await showDialog<void>(
-      context: context,
-      builder: (context) => AlertDialog(
-        icon: Icon(icon),
-        title: Text(title),
-        content: Text(message),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('知道了'),
-          ),
-        ],
-      ),
-    );
-  }
-
   Future<void> _addOrEdit({SearchPlatform? platform, int? index}) async {
     final item = await showModalBottomSheet<SearchPlatform>(
       context: context,
@@ -2192,6 +2839,76 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
         _platforms[index] = item;
       }
     });
+  }
+
+  Future<void> _showAddPlatformOptions() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => SafeArea(
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+          decoration: BoxDecoration(
+            color: Theme.of(context).colorScheme.surface,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const ListTile(
+                title: Text(
+                  '添加搜索动作',
+                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+                ),
+                subtitle: Text('从已验证模板快速添加，或手动配置 Intent'),
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  child: Icon(LucideIcons.library, size: 19),
+                ),
+                title: const Text('从平台模板库添加'),
+                subtitle: const Text('20 个动作 · 支持搜索、分类和安装状态'),
+                onTap: () => Navigator.pop(context, 'templates'),
+              ),
+              ListTile(
+                leading: const CircleAvatar(
+                  child: Icon(LucideIcons.slidersHorizontal, size: 19),
+                ),
+                title: const Text('高级自定义'),
+                subtitle: const Text('手动填写 URL、Activity、Action 和 Extras'),
+                onTap: () => Navigator.pop(context, 'advanced'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'advanced') {
+      await _addOrEdit();
+      return;
+    }
+    final template = await Navigator.of(context).push<PlatformActionTemplate>(
+      MaterialPageRoute(
+        builder: (_) => PlatformTemplateLibraryPage(
+          existingActionIds: {
+            ..._platforms.map((item) => item.stableId),
+            for (final template in builtInPlatformTemplates)
+              if (_platforms.any(
+                (item) =>
+                    item.packageName == template.packageName &&
+                    item.deepLinkTemplate == template.deepLinkTemplate,
+              ))
+                template.id,
+          },
+        ),
+      ),
+    );
+    if (template == null || !mounted) return;
+    final platform = SearchPlatform.fromJson(
+      template.toSearchPlatformJson(isEnabled: true),
+    );
+    setState(() => _platforms.add(platform));
   }
 
   @override
@@ -2278,7 +2995,7 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
               padding: const EdgeInsets.only(top: 10),
               child: InkWell(
                 borderRadius: BorderRadius.circular(18),
-                onTap: _addOrEdit,
+                onTap: _showAddPlatformOptions,
                 child: Container(
                   height: 68,
                   decoration: BoxDecoration(
@@ -2336,7 +3053,6 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
                         _addOrEdit(platform: platform, index: index),
                     deleteAction: () =>
                         setState(() => _platforms.removeAt(index)),
-                    diagnoseAction: () => _diagnose(platform),
                   ),
                 ),
               );
@@ -2407,11 +3123,12 @@ class _SettingsCard extends StatelessWidget {
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(
-      color: Theme.of(context).colorScheme.surface,
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surface,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
-      border: Border.all(color: Theme.of(context).colorScheme.outlineVariant),
+      side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     child: child,
   );
@@ -2618,6 +3335,178 @@ class _ModeSketch extends StatelessWidget {
   }
 }
 
+class PlatformTemplateLibraryPage extends StatefulWidget {
+  const PlatformTemplateLibraryPage({
+    super.key,
+    required this.existingActionIds,
+  });
+
+  final Set<String> existingActionIds;
+
+  @override
+  State<PlatformTemplateLibraryPage> createState() =>
+      _PlatformTemplateLibraryPageState();
+}
+
+class _PlatformTemplateLibraryPageState
+    extends State<PlatformTemplateLibraryPage> {
+  static const _catalog = PlatformCatalog();
+  static const _installationService = PlatformInstallationService();
+  final _search = TextEditingController();
+  PlatformTemplateCategory? _category;
+  Map<String, bool> _installed = const {};
+  bool _installedOnly = false;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _search.addListener(() => setState(() {}));
+    _loadInstallationStatus();
+  }
+
+  Future<void> _loadInstallationStatus() async {
+    final installed = await _installationService.installationStatus(
+      builtInPlatformTemplates.map((item) => item.packageName),
+    );
+    if (mounted) {
+      setState(() {
+        _installed = installed;
+        _loading = false;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final templates = _catalog
+        .search(_search.text, category: _category)
+        .where(
+          (item) => !_installedOnly || _installed[item.packageName] == true,
+        )
+        .toList();
+    return Scaffold(
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      appBar: AppBar(
+        title: const Text('平台模板库'),
+        actions: [
+          IconButton(
+            tooltip: '刷新安装状态',
+            onPressed: _loading ? null : _loadInstallationStatus,
+            icon: const Icon(LucideIcons.refreshCw, size: 19),
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+            child: TextField(
+              controller: _search,
+              decoration: const InputDecoration(
+                hintText: '搜索 App、动作或包名',
+                prefixIcon: Icon(LucideIcons.search, size: 19),
+              ),
+            ),
+          ),
+          SizedBox(
+            height: 44,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              children: [
+                ChoiceChip(
+                  label: const Text('全部'),
+                  selected: _category == null,
+                  onSelected: (_) => setState(() => _category = null),
+                ),
+                const SizedBox(width: 7),
+                for (final category in PlatformTemplateCategory.values) ...[
+                  ChoiceChip(
+                    label: Text(category.label),
+                    selected: _category == category,
+                    onSelected: (_) => setState(() => _category = category),
+                  ),
+                  const SizedBox(width: 7),
+                ],
+              ],
+            ),
+          ),
+          SwitchListTile(
+            dense: true,
+            contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+            value: _installedOnly,
+            title: const Text('只看已安装 App 的模板'),
+            subtitle: Text(
+              _loading ? '正在读取安装状态…' : '共 ${templates.length} 个可用动作',
+            ),
+            onChanged: _loading
+                ? null
+                : (value) => setState(() => _installedOnly = value),
+          ),
+          Expanded(
+            child: templates.isEmpty
+                ? const Center(child: Text('没有匹配的平台动作'))
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(20, 6, 20, 28),
+                    itemCount: templates.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (context, index) {
+                      final template = templates[index];
+                      final installed =
+                          _installed[template.packageName] == true;
+                      final added = widget.existingActionIds.contains(
+                        template.id,
+                      );
+                      return _SettingsCard(
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            14,
+                            7,
+                            10,
+                            7,
+                          ),
+                          leading: CircleAvatar(
+                            backgroundColor: Color(template.colorValue),
+                            foregroundColor: Colors.white,
+                            child: Text(
+                              template.shortName,
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          title: Text(
+                            template.displayName,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          subtitle: Text(
+                            '${template.category.label} · ${installed ? '已安装' : '未安装'}${template.description.isEmpty ? '' : '\n${template.description}'}',
+                          ),
+                          isThreeLine: template.description.isNotEmpty,
+                          trailing: FilledButton.tonal(
+                            onPressed: added
+                                ? null
+                                : () => Navigator.pop(context, template),
+                            child: Text(added ? '已添加' : '添加'),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _AddPlatformSheet extends StatefulWidget {
   const _AddPlatformSheet({this.platform});
   final SearchPlatform? platform;
@@ -2633,8 +3522,17 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
   late final _link = TextEditingController(
     text: widget.platform?.deepLinkTemplate ?? '',
   );
+  late final _fallbackLinks = TextEditingController(
+    text: widget.platform?.fallbackDeepLinkTemplates.join('\n') ?? '',
+  );
   late final _activity = TextEditingController(
     text: widget.platform?.targetActivity ?? '',
+  );
+  late final _action = TextEditingController(
+    text: widget.platform?.intentAction ?? 'android.intent.action.VIEW',
+  );
+  late final _mimeType = TextEditingController(
+    text: widget.platform?.mimeType ?? '',
   );
   late final _extras = TextEditingController(
     text:
@@ -2648,7 +3546,10 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
     _name.dispose();
     _package.dispose();
     _link.dispose();
+    _fallbackLinks.dispose();
     _activity.dispose();
+    _action.dispose();
+    _mimeType.dispose();
     _extras.dispose();
     super.dispose();
   }
@@ -2658,6 +3559,13 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
     final package = _package.text.trim();
     final link = _link.text.trim();
     final activity = _activity.text.trim();
+    final fallbackLinks = _fallbackLinks.text
+        .split('\n')
+        .map((item) => item.trim())
+        .where((item) => item.isNotEmpty)
+        .toList();
+    final action = _action.text.trim();
+    final mimeType = _mimeType.text.trim();
     final extras = <String, String>{};
     for (final line in _extras.text.split('\n')) {
       final separator = line.indexOf('=');
@@ -2676,14 +3584,19 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
     Navigator.pop(
       context,
       SearchPlatform(
+        id: widget.platform?.id,
         name: name,
-        shortName: name[0],
-        color: const Color(0xFF5B5B5B),
+        shortName: widget.platform?.shortName ?? name[0],
+        color: widget.platform?.color ?? const Color(0xFF5B5B5B),
         packageName: package,
         deepLinkTemplate: link,
+        fallbackDeepLinkTemplates: fallbackLinks,
         targetActivity: activity.isEmpty ? null : activity,
         intentExtras: extras,
-        isBuiltIn: false,
+        intentAction: action.isEmpty ? 'android.intent.action.VIEW' : action,
+        mimeType: mimeType.isEmpty ? null : mimeType,
+        fallbackPolicy: widget.platform?.fallbackPolicy ?? 'home',
+        isBuiltIn: widget.platform?.isBuiltIn ?? false,
         isEnabled: widget.platform?.isEnabled ?? true,
       ),
     );
@@ -2700,71 +3613,107 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
       ),
       child: SafeArea(
         top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 38,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: const Color(0xFFD1D1D1),
-                  borderRadius: BorderRadius.circular(4),
+        child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFD1D1D1),
+                    borderRadius: BorderRadius.circular(4),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              widget.platform == null ? '添加搜索平台' : '编辑搜索平台',
-              style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              '图标将自动使用手机中已安装 App 的图标。',
-              style: TextStyle(color: Color(0xFF777777)),
-            ),
-            const SizedBox(height: 18),
-            TextField(
-              controller: _name,
-              decoration: const InputDecoration(labelText: 'App 名称，例如：高德地图'),
-            ),
-            TextField(
-              controller: _package,
-              decoration: const InputDecoration(
-                labelText: 'Android 包名，例如：com.autonavi.minimap',
+              const SizedBox(height: 20),
+              Text(
+                widget.platform == null ? '添加搜索平台' : '编辑搜索平台',
+                style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800),
               ),
-            ),
-            TextField(
-              controller: _link,
-              keyboardType: TextInputType.url,
-              decoration: const InputDecoration(
-                labelText: '搜索链接模板',
-                helperText: '用 {keyword} 代表用户输入的搜索词',
+              const SizedBox(height: 6),
+              const Text(
+                '图标将自动使用手机中已安装 App 的图标。',
+                style: TextStyle(color: Color(0xFF777777)),
               ),
-            ),
-            TextField(
-              controller: _activity,
-              decoration: const InputDecoration(
-                labelText: '目标 Activity（可选）',
-                helperText: '例如：com.example.app.SearchActivity',
+              const SizedBox(height: 18),
+              TextField(
+                controller: _name,
+                decoration: const InputDecoration(labelText: 'App 名称，例如：高德地图'),
               ),
-            ),
-            TextField(
-              controller: _extras,
-              minLines: 1,
-              maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Intent Extras（可选）',
-                helperText: '每行一个 key=value，支持 {keyword}',
+              TextField(
+                controller: _package,
+                decoration: const InputDecoration(
+                  labelText: 'Android 包名，例如：com.autonavi.minimap',
+                ),
               ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton(onPressed: _save, child: const Text('添加平台')),
-            ),
-          ],
+              TextField(
+                controller: _link,
+                keyboardType: TextInputType.url,
+                decoration: const InputDecoration(
+                  labelText: '搜索链接模板',
+                  helperText: '用 {keyword} 代表用户输入的搜索词',
+                ),
+              ),
+              ExpansionTile(
+                tilePadding: EdgeInsets.zero,
+                childrenPadding: EdgeInsets.zero,
+                title: const Text('高级 Intent 配置'),
+                subtitle: const Text('备用路由、Activity、Action、MIME 和 Extras'),
+                children: [
+                  TextField(
+                    controller: _fallbackLinks,
+                    minLines: 1,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: '备用搜索链接',
+                      helperText: '每行一个，支持 {keyword}',
+                    ),
+                  ),
+                  TextField(
+                    controller: _activity,
+                    decoration: const InputDecoration(
+                      labelText: '目标 Activity（可选）',
+                    ),
+                  ),
+                  TextField(
+                    controller: _action,
+                    decoration: const InputDecoration(
+                      labelText: 'Intent Action',
+                    ),
+                  ),
+                  TextField(
+                    controller: _mimeType,
+                    decoration: const InputDecoration(
+                      labelText: 'MIME Type（可选）',
+                      hintText: 'text/plain',
+                    ),
+                  ),
+                  TextField(
+                    controller: _extras,
+                    minLines: 1,
+                    maxLines: 3,
+                    decoration: const InputDecoration(
+                      labelText: 'Intent Extras（可选）',
+                      helperText:
+                          '每行 key=value；{keyword} 保留原文，{encodedKeyword} 会编码',
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: _save,
+                  child: Text(widget.platform == null ? '添加平台' : '保存修改'),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -3147,14 +4096,12 @@ class _PlatformTile extends StatelessWidget {
     this.editAction,
     this.reorderIndex,
     this.onEnabledChanged,
-    this.diagnoseAction,
   });
   final SearchPlatform platform;
   final VoidCallback? deleteAction;
   final VoidCallback? editAction;
   final int? reorderIndex;
   final ValueChanged<bool>? onEnabledChanged;
-  final VoidCallback? diagnoseAction;
   @override
   Widget build(BuildContext context) => ListTile(
     contentPadding: const EdgeInsets.only(left: 18, right: 8),
@@ -3200,12 +4147,10 @@ class _PlatformTile extends StatelessWidget {
               PopupMenuButton<String>(
                 tooltip: '更多操作',
                 onSelected: (value) {
-                  if (value == 'diagnose') diagnoseAction?.call();
                   if (value == 'edit') editAction?.call();
                   if (value == 'delete') deleteAction?.call();
                 },
                 itemBuilder: (_) => const [
-                  PopupMenuItem(value: 'diagnose', child: Text('诊断跳转')),
                   PopupMenuItem(value: 'edit', child: Text('编辑平台')),
                   PopupMenuItem(
                     value: 'delete',
@@ -3217,10 +4162,7 @@ class _PlatformTile extends StatelessWidget {
                 ],
                 icon: const Icon(Icons.more_horiz_rounded),
                 padding: EdgeInsets.zero,
-                constraints: const BoxConstraints.tightFor(
-                  width: 36,
-                  height: 36,
-                ),
+                constraints: const BoxConstraints(minWidth: 144, maxWidth: 240),
               ),
             ],
           ),
@@ -3249,7 +4191,10 @@ class _AppIconState extends State<_AppIcon> {
   @override
   void didUpdateWidget(covariant _AppIcon oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.platform.packageName != widget.platform.packageName) _load();
+    if (oldWidget.platform.packageName != widget.platform.packageName) {
+      _bytes = null;
+      _load();
+    }
   }
 
   Future<void> _load() async {
@@ -3260,17 +4205,19 @@ class _AppIconState extends State<_AppIcon> {
         if (mounted) setState(() => _bytes = cached);
         return;
       }
-      final bytes = await (_iconLoads[packageName] ??= _fetchIcon(packageName));
+      final bytes = await (_iconLoads[packageName] ??= _IconLoadQueue.schedule(
+        () => _fetchIcon(packageName),
+      ));
       if (bytes != null) _iconCache[packageName] = bytes;
+      if (bytes == null) _iconLoads.remove(packageName);
       if (mounted && bytes != null) setState(() => _bytes = bytes);
     } catch (_) {}
   }
 
   static Future<Uint8List?> _fetchIcon(String packageName) async {
-    final data = await _channel.invokeListMethod<int>('getAppIcon', {
+    return _channel.invokeMethod<Uint8List>('getAppIcon', {
       'packageName': packageName,
     });
-    return data == null ? null : Uint8List.fromList(data);
   }
 
   Widget _fallbackIcon() => Center(
@@ -3320,6 +4267,42 @@ class _AppIconState extends State<_AppIcon> {
             ),
           ),
   );
+}
+
+class _IconLoadQueue {
+  static const _maxConcurrentLoads = 2;
+  static final Queue<_QueuedIconLoad> _pending = Queue<_QueuedIconLoad>();
+  static int _activeLoads = 0;
+
+  static Future<Uint8List?> schedule(Future<Uint8List?> Function() task) {
+    final completer = Completer<Uint8List?>();
+    _pending.add(_QueuedIconLoad(task, completer));
+    _drain();
+    return completer.future;
+  }
+
+  static void _drain() {
+    while (_activeLoads < _maxConcurrentLoads && _pending.isNotEmpty) {
+      final queued = _pending.removeFirst();
+      _activeLoads++;
+      Future<Uint8List?>.sync(queued.task)
+          .then(
+            queued.completer.complete,
+            onError: queued.completer.completeError,
+          )
+          .whenComplete(() {
+            _activeLoads--;
+            _drain();
+          });
+    }
+  }
+}
+
+class _QueuedIconLoad {
+  const _QueuedIconLoad(this.task, this.completer);
+
+  final Future<Uint8List?> Function() task;
+  final Completer<Uint8List?> completer;
 }
 
 class AiSettingsPage extends StatefulWidget {
@@ -3400,11 +4383,11 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
     }
     setState(() => _testing = true);
     try {
-      await AiClient.test(settings, _key.text.trim());
+      final connectivity = await AiClient.test(settings, _key.text.trim());
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(const SnackBar(content: Text('连接成功：接口与模型可用')));
+        ).showSnackBar(SnackBar(content: Text('连接成功：${connectivity.label}')));
       }
     } catch (error) {
       if (mounted) {
@@ -3463,6 +4446,48 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       surfaceTintColor: Colors.transparent,
       title: const Text('AI 搜索', style: TextStyle(fontWeight: FontWeight.w800)),
     ),
+    bottomNavigationBar: _loading
+        ? null
+        : AnimatedPadding(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: Material(
+              color: Theme.of(context).colorScheme.surface,
+              child: SafeArea(
+                top: false,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant,
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton(
+                          onPressed: _testing ? null : _test,
+                          child: Text(_testing ? '测试中…' : '测试连接'),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => _save(close: true),
+                          child: const Text('保存配置'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
     body: _loading
         ? const Center(child: CircularProgressIndicator())
         : ListView(
@@ -3528,6 +4553,30 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                           'OpenAI 兼容 · Responses + Web Search',
                           style: TextStyle(fontSize: 13),
                         ),
+                      ),
+                      const SizedBox(height: 14),
+                      DropdownButtonFormField<AiConnectivityMode>(
+                        initialValue: _settings.connectivityMode,
+                        decoration: const InputDecoration(labelText: '联网策略'),
+                        items: const [
+                          DropdownMenuItem(
+                            value: AiConnectivityMode.webRequired,
+                            child: Text('必须联网（不支持则报错）'),
+                          ),
+                          DropdownMenuItem(
+                            value: AiConnectivityMode.webPreferred,
+                            child: Text('联网优先（明确不支持时降级）'),
+                          ),
+                        ],
+                        onChanged: (value) {
+                          if (value != null) {
+                            setState(
+                              () => _settings = _settings.copyWith(
+                                connectivityMode: value,
+                              ),
+                            );
+                          }
+                        },
                       ),
                       const SizedBox(height: 14),
                       _AiField(
@@ -3637,24 +4686,6 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                   ),
                 ),
               ),
-              const SizedBox(height: 18),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      onPressed: _testing ? null : _test,
-                      child: Text(_testing ? '测试中…' : '测试连接'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => _save(close: true),
-                      child: const Text('保存配置'),
-                    ),
-                  ),
-                ],
-              ),
               const SizedBox(height: 12),
               Text(
                 'API Key 不会写入日志或 SharedPreferences；请求会直接发送到你配置的 API 服务。',
@@ -3697,130 +4728,274 @@ class _AiField extends StatelessWidget {
   );
 }
 
-class _AiAnswerPanel extends StatelessWidget {
-  const _AiAnswerPanel({
-    required this.answer,
+class _AiConversationPanel extends StatefulWidget {
+  const _AiConversationPanel({
+    required this.messages,
+    required this.streamingAnswer,
     required this.error,
     required this.isLoading,
+    required this.connectivity,
     required this.onCopy,
     required this.onOpenLink,
+    required this.onHistory,
+    required this.onNewConversation,
     required this.onClose,
     required this.onStop,
   });
-  final String answer;
+  final List<AiChatMessage> messages;
+  final String streamingAnswer;
   final String? error;
   final bool isLoading;
-  final VoidCallback onCopy;
+  final AiAnswerConnectivity connectivity;
+  final ValueChanged<String> onCopy;
   final ValueChanged<String> onOpenLink;
+  final VoidCallback onHistory;
+  final VoidCallback onNewConversation;
   final VoidCallback onClose;
   final VoidCallback onStop;
 
   @override
-  Widget build(BuildContext context) {
-    const status = '实时网页搜索 · 来源由接口返回';
-    if (answer.isEmpty && error == null && !isLoading) {
-      return Center(
-        child: Text(
-          '输入问题后按搜索键开始 AI 搜索',
-          style: TextStyle(
-            color: Theme.of(context).colorScheme.onSurfaceVariant,
-          ),
-        ),
-      );
+  State<_AiConversationPanel> createState() => _AiConversationPanelState();
+}
+
+class _AiConversationPanelState extends State<_AiConversationPanel> {
+  final _scrollController = ScrollController();
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollToBottom();
+  }
+
+  @override
+  void didUpdateWidget(covariant _AiConversationPanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final wasNearBottom =
+        !_scrollController.hasClients ||
+        _scrollController.position.maxScrollExtent -
+                _scrollController.position.pixels <
+            160;
+    if (wasNearBottom &&
+        (oldWidget.messages.length != widget.messages.length ||
+            oldWidget.streamingAnswer != widget.streamingAnswer)) {
+      _scrollToBottom();
     }
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(0, 24, 0, 18),
-      child: _SettingsCard(
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+  }
+
+  void _scrollToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      _scrollController.animateTo(
+        _scrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final showLiveAnswer =
+        widget.isLoading ||
+        widget.streamingAnswer.isNotEmpty ||
+        widget.error != null;
+    final isEmpty = widget.messages.isEmpty && !showLiveAnswer;
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
             children: [
-              Row(
-                children: [
-                  const Icon(LucideIcons.sparkles, size: 18),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'AI 回答',
-                    style: TextStyle(fontWeight: FontWeight.w800),
-                  ),
-                  const Spacer(),
-                  if (isLoading)
-                    TextButton.icon(
-                      onPressed: onStop,
-                      icon: const Icon(LucideIcons.square, size: 14),
-                      label: const Text('停止'),
-                    ),
-                  const SizedBox(width: 4),
-                  IconButton(
-                    tooltip: '关闭 AI 回答',
-                    onPressed: onClose,
-                    icon: const Icon(LucideIcons.x, size: 18),
-                  ),
-                ],
+              const Icon(LucideIcons.sparkles, size: 18),
+              const SizedBox(width: 8),
+              const Text(
+                'AI 对话',
+                style: TextStyle(fontWeight: FontWeight.w800),
               ),
-              const SizedBox(height: 6),
-              Text(
-                status,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                ),
+              const Spacer(),
+              IconButton(
+                tooltip: 'AI 历史对话',
+                onPressed: widget.onHistory,
+                icon: const Icon(LucideIcons.history, size: 18),
               ),
-              const Divider(height: 24),
-              if (error != null)
-                Text(error!, style: const TextStyle(color: Color(0xFFD14343)))
-              else
-                answer.isEmpty
-                    ? const Text('正在生成…', style: TextStyle(fontSize: 15))
-                    : MarkdownBody(
-                        data: answer,
-                        onTapLink: (_, href, _) {
-                          if (href != null) onOpenLink(href);
-                        },
-                        styleSheet:
-                            MarkdownStyleSheet.fromTheme(
-                              Theme.of(context),
-                            ).copyWith(
-                              p: const TextStyle(fontSize: 15, height: 1.6),
-                              a: const TextStyle(
-                                color: Color(0xFF2563EB),
-                                decoration: TextDecoration.underline,
-                              ),
-                              h1: const TextStyle(
-                                fontSize: 23,
-                                fontWeight: FontWeight.w800,
-                              ),
-                              h2: const TextStyle(
-                                fontSize: 19,
-                                fontWeight: FontWeight.w800,
-                              ),
-                              h3: const TextStyle(
-                                fontSize: 17,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                      ),
-              if (answer.isNotEmpty) ...[
-                const SizedBox(height: 16),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    FilledButton.icon(
-                      onPressed: onCopy,
-                      icon: const Icon(LucideIcons.copy, size: 16),
-                      label: const Text('复制回答'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF2563EB),
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                  ],
+              IconButton(
+                tooltip: '新对话',
+                onPressed: widget.onNewConversation,
+                icon: const Icon(LucideIcons.plus, size: 19),
+              ),
+              if (widget.isLoading)
+                IconButton(
+                  tooltip: '停止生成',
+                  onPressed: widget.onStop,
+                  icon: const Icon(LucideIcons.square, size: 17),
                 ),
-              ],
+              IconButton(
+                tooltip: '关闭 AI 对话',
+                onPressed: widget.onClose,
+                icon: const Icon(LucideIcons.x, size: 18),
+              ),
             ],
           ),
+        ),
+        const Divider(height: 1),
+        Expanded(
+          child: isEmpty
+              ? Center(
+                  child: Text(
+                    '在下方输入问题开始对话',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                )
+              : ListView.builder(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.fromLTRB(0, 18, 0, 20),
+                  itemCount: widget.messages.length + (showLiveAnswer ? 1 : 0),
+                  itemBuilder: (context, index) {
+                    if (index < widget.messages.length) {
+                      final message = widget.messages[index];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 14),
+                        child: message.role == 'user'
+                            ? _AiQuestionBubble(message: message)
+                            : _AiAssistantCard(
+                                message: message,
+                                onCopy: () => widget.onCopy(message.content),
+                                onOpenLink: widget.onOpenLink,
+                              ),
+                      );
+                    }
+                    return _AiAssistantCard(
+                      message: AiChatMessage(
+                        role: 'assistant',
+                        content: widget.streamingAnswer,
+                        createdAt: DateTime.now(),
+                        connectivity: widget.connectivity.name,
+                      ),
+                      error: widget.error,
+                      isLoading: widget.isLoading,
+                      onCopy: widget.streamingAnswer.isEmpty
+                          ? null
+                          : () => widget.onCopy(widget.streamingAnswer),
+                      onOpenLink: widget.onOpenLink,
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AiQuestionBubble extends StatelessWidget {
+  const _AiQuestionBubble({required this.message});
+
+  final AiChatMessage message;
+
+  @override
+  Widget build(BuildContext context) => Align(
+    alignment: Alignment.centerRight,
+    child: Container(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width * .78,
+      ),
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.onSurface,
+        borderRadius: BorderRadius.circular(
+          18,
+        ).copyWith(bottomRight: const Radius.circular(5)),
+      ),
+      child: SelectionArea(
+        child: Text(
+          message.content,
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.surface,
+            fontSize: 15,
+            height: 1.45,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _AiAssistantCard extends StatelessWidget {
+  const _AiAssistantCard({
+    required this.message,
+    required this.onOpenLink,
+    this.error,
+    this.isLoading = false,
+    this.onCopy,
+  });
+
+  final AiChatMessage message;
+  final String? error;
+  final bool isLoading;
+  final VoidCallback? onCopy;
+  final ValueChanged<String> onOpenLink;
+
+  @override
+  Widget build(BuildContext context) {
+    final status =
+        message.connectivity == AiAnswerConnectivity.notWebSearched.name
+        ? '本次未联网 · 请核对时效性信息'
+        : '已联网搜索 · 来源由接口返回';
+    return _SettingsCard(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(LucideIcons.sparkles, size: 17),
+                const SizedBox(width: 7),
+                const Text('AI', style: TextStyle(fontWeight: FontWeight.w800)),
+                const Spacer(),
+                if (onCopy != null)
+                  IconButton(
+                    tooltip: '复制回答',
+                    onPressed: onCopy,
+                    icon: const Icon(LucideIcons.copy, size: 17),
+                  ),
+              ],
+            ),
+            Text(
+              status,
+              style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+            const Divider(height: 20),
+            if (error != null)
+              Text(error!, style: const TextStyle(color: Color(0xFFD14343)))
+            else if (message.content.isEmpty && isLoading)
+              const Text('正在生成…', style: TextStyle(fontSize: 15))
+            else
+              MarkdownBody(
+                data: message.content,
+                onTapLink: (_, href, _) {
+                  if (href != null) onOpenLink(href);
+                },
+                styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
+                    .copyWith(
+                      p: const TextStyle(fontSize: 15, height: 1.6),
+                      a: const TextStyle(
+                        color: Color(0xFF2563EB),
+                        decoration: TextDecoration.underline,
+                      ),
+                    ),
+              ),
+          ],
         ),
       ),
     );
