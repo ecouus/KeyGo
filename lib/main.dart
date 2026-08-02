@@ -535,6 +535,11 @@ class SearchPlatform {
     required this.packageName,
     required this.deepLinkTemplate,
     this.fallbackDeepLinkTemplates = const [],
+    this.targetActivity,
+    this.intentExtras = const {},
+    this.intentAction = 'android.intent.action.VIEW',
+    this.mimeType,
+    this.fallbackPolicy = 'home',
     this.isBuiltIn = true,
     this.isEnabled = true,
   });
@@ -545,6 +550,17 @@ class SearchPlatform {
   final String packageName;
   final String deepLinkTemplate;
   final List<String> fallbackDeepLinkTemplates;
+
+  /// Optional fully-qualified Android Activity used by the action router.
+  final String? targetActivity;
+
+  /// Extra values sent with the Intent. Supports the `{keyword}` placeholder.
+  final Map<String, String> intentExtras;
+  final String intentAction;
+  final String? mimeType;
+
+  /// What to do after all routes fail. Currently `home` is the safe default.
+  final String fallbackPolicy;
   final bool isBuiltIn;
   final bool isEnabled;
 
@@ -555,6 +571,11 @@ class SearchPlatform {
     packageName: packageName,
     deepLinkTemplate: deepLinkTemplate,
     fallbackDeepLinkTemplates: fallbackDeepLinkTemplates,
+    targetActivity: targetActivity,
+    intentExtras: intentExtras,
+    intentAction: intentAction,
+    mimeType: mimeType,
+    fallbackPolicy: fallbackPolicy,
     isBuiltIn: isBuiltIn,
     isEnabled: isEnabled ?? this.isEnabled,
   );
@@ -574,6 +595,13 @@ class SearchPlatform {
           )
           .toList();
 
+  Map<String, String> buildIntentExtras(String keyword) => intentExtras.map(
+    (key, value) => MapEntry(
+      key,
+      value.replaceAll('{keyword}', Uri.encodeQueryComponent(keyword)),
+    ),
+  );
+
   Map<String, dynamic> toJson() => {
     'name': name,
     'shortName': shortName,
@@ -581,6 +609,11 @@ class SearchPlatform {
     'packageName': packageName,
     'deepLinkTemplate': deepLinkTemplate,
     'fallbackDeepLinkTemplates': fallbackDeepLinkTemplates,
+    'targetActivity': targetActivity,
+    'intentExtras': intentExtras,
+    'intentAction': intentAction,
+    'mimeType': mimeType,
+    'fallbackPolicy': fallbackPolicy,
     'isBuiltIn': isBuiltIn,
     'isEnabled': isEnabled,
   };
@@ -594,6 +627,16 @@ class SearchPlatform {
     fallbackDeepLinkTemplates:
         (json['fallbackDeepLinkTemplates'] as List?)?.cast<String>() ??
         const [],
+    targetActivity: json['targetActivity'] as String?,
+    intentExtras:
+        (json['intentExtras'] as Map?)?.map(
+          (key, value) => MapEntry(key.toString(), value.toString()),
+        ) ??
+        const {},
+    intentAction:
+        json['intentAction'] as String? ?? 'android.intent.action.VIEW',
+    mimeType: json['mimeType'] as String?,
+    fallbackPolicy: json['fallbackPolicy'] as String? ?? 'home',
     isBuiltIn: json['isBuiltIn'] as bool? ?? false,
     isEnabled: json['isEnabled'] as bool? ?? true,
   );
@@ -640,7 +683,12 @@ const _defaultPlatforms = <SearchPlatform>[
     shortName: '淘',
     color: Color(0xFFFF5000),
     packageName: 'com.taobao.taobao',
-    deepLinkTemplate: 'taobao://s.taobao.com?q={keyword}',
+    // The /search path is important: the taobao:// variant is handled by
+    // BrowserActivity, while this HTTP App Link is routed through Taobao's
+    // native search flow when package-targeted.
+    deepLinkTemplate: 'http://s.taobao.com/search?q={keyword}',
+    fallbackDeepLinkTemplates: ['taobao://s.taobao.com?q={keyword}'],
+    targetActivity: 'com.taobao.browser.BrowserActivity',
   ),
   SearchPlatform(
     name: '京东',
@@ -675,8 +723,9 @@ const _defaultPlatforms = <SearchPlatform>[
     shortName: '点',
     color: Color(0xFFFF6633),
     packageName: 'com.dianping.v1',
-    deepLinkTemplate: 'dianping://searchshoplist?keyword={keyword}',
-    isEnabled: false,
+    deepLinkTemplate: 'dianping://shoplist?keyword={keyword}',
+    targetActivity: 'com.sankuai.meituan.router.ArbiterLoadingActivity',
+    isEnabled: true,
   ),
   SearchPlatform(
     name: '知乎',
@@ -697,7 +746,7 @@ const _defaultPlatforms = <SearchPlatform>[
     fallbackDeepLinkTemplates: [
       'https://s.2.taobao.com/list/list.htm?q={keyword}',
     ],
-    isEnabled: false,
+    isEnabled: true,
   ),
   SearchPlatform(
     name: '快手',
@@ -761,16 +810,72 @@ const _defaultPlatforms = <SearchPlatform>[
     isEnabled: false,
   ),
   SearchPlatform(
+    name: '豆包',
+    shortName: '豆',
+    color: Color(0xFF5B5FEF),
+    packageName: 'com.larus.nova',
+    deepLinkTemplate: 'doubao://search?query={keyword}',
+    fallbackDeepLinkTemplates: ['https://www.doubao.com/search?q={keyword}'],
+    targetActivity: 'com.larus.home.impl.OuterShareDeliverActivity',
+    intentAction: 'android.intent.action.SEND',
+    mimeType: 'text/plain',
+    intentExtras: {'android.intent.extra.TEXT': '{keyword}'},
+  ),
+  SearchPlatform(
+    name: '淘宝闪购',
+    shortName: '饿',
+    color: Color(0xFF00A0E9),
+    packageName: 'me.ele',
+    deepLinkTemplate: 'eleme://search?keyword={keyword}',
+    fallbackDeepLinkTemplates: ['https://h5.ele.me/search/?keyword={keyword}'],
+  ),
+  SearchPlatform(
     name: 'ChatGPT',
     shortName: 'G',
     color: Color(0xFF111111),
     packageName: 'com.openai.chatgpt',
     deepLinkTemplate: 'chatgpt://new-chat?prompt={keyword}',
+    targetActivity: 'com.openai.chatgpt.MainActivity',
+    intentAction: 'android.intent.action.PROCESS_TEXT',
+    mimeType: 'text/plain',
+    intentExtras: {'android.intent.extra.PROCESS_TEXT': '{keyword}'},
     isEnabled: false,
   ),
 ];
 
+const _preferredPlatformOrder = [
+  '小红书',
+  '抖音',
+  'B站',
+  '微博',
+  '美团',
+  '淘宝闪购',
+  '大众点评',
+  '京东',
+  '淘宝',
+  '拼多多',
+  '闲鱼',
+  '高德地图',
+  '携程',
+];
+
+List<SearchPlatform> _sortPlatforms(List<SearchPlatform> platforms) {
+  final ranks = {
+    for (var index = 0; index < _preferredPlatformOrder.length; index++)
+      _preferredPlatformOrder[index]: index,
+  };
+  final indexed = platforms.indexed.toList();
+  indexed.sort((a, b) {
+    final rankA = ranks[a.$2.name] ?? _preferredPlatformOrder.length;
+    final rankB = ranks[b.$2.name] ?? _preferredPlatformOrder.length;
+    return rankA == rankB ? a.$1.compareTo(b.$1) : rankA.compareTo(rankB);
+  });
+  return indexed.map((entry) => entry.$2).toList();
+}
+
 const _additionalBuiltInPackages = <String>{
+  'com.openai.chatgpt',
+  'com.taobao.taobao',
   'com.autonavi.minimap',
   'com.dianping.v1',
   'com.zhihu.android',
@@ -781,8 +886,11 @@ const _additionalBuiltInPackages = <String>{
   'com.smzdm.client.android',
   'ctrip.android.view',
   'com.netease.cloudmusic',
+  'com.sankuai.meituan',
+  'com.larus.nova',
+  'me.ele',
 };
-const _platformCatalogVersion = 2;
+const _platformCatalogVersion = 12;
 
 class SearchProfile {
   const SearchProfile({
@@ -831,7 +939,7 @@ List<SearchProfile> _initialProfiles(List<SearchPlatform> platforms) {
       platforms.where((item) => packages.contains(item.packageName)).toList();
 
   return [
-    SearchProfile(id: 'all', name: '全部', platforms: [...platforms]),
+    SearchProfile(id: 'all', name: '全部', platforms: _sortPlatforms(platforms)),
     SearchProfile(
       id: 'content',
       name: '内容',
@@ -880,47 +988,79 @@ SearchProfile _mergeAdditionalBuiltIns(SearchProfile profile) {
       'com.baidu.searchbox',
       'com.douban.frodo',
       'com.netease.cloudmusic',
+      'com.larus.nova',
     },
-    'shopping' => const {'com.taobao.idlefish', 'com.smzdm.client.android'},
+    'shopping' => const {
+      'com.taobao.taobao',
+      'com.taobao.idlefish',
+      'com.smzdm.client.android',
+    },
     'local' => const {
       'com.autonavi.minimap',
       'com.dianping.v1',
       'ctrip.android.view',
+      'me.ele',
     },
     _ => const <String>{},
   };
   if (allowedPackages.isEmpty) return profile;
 
-  final refreshedPlatforms = profile.platforms.map((platform) {
-    if (!allowedPackages.contains(platform.packageName)) return platform;
-    final currentDefault = _defaultPlatforms
-        .where((item) => item.packageName == platform.packageName)
-        .firstOrNull;
-    return currentDefault?.copyWith(isEnabled: platform.isEnabled) ?? platform;
-  }).toList();
-  final existingPackages = refreshedPlatforms
-      .map((platform) => platform.packageName)
-      .toSet();
+  String platformKey(SearchPlatform platform) =>
+      '${platform.packageName}|${platform.deepLinkTemplate}';
+
+  bool isRemovedBuiltIn(SearchPlatform platform) =>
+      platform.isBuiltIn &&
+      platform.packageName == 'com.sankuai.meituan' &&
+      platform.name == '美团外卖';
+
+  final refreshedPlatforms = profile.platforms
+      .where((platform) {
+        return !isRemovedBuiltIn(platform);
+      })
+      .map((platform) {
+        if (!allowedPackages.contains(platform.packageName)) return platform;
+        // Match the exact route first. For built-in routes that have been
+        // corrected (notably Taobao), also match by package + display name so an
+        // older saved route is upgraded in place instead of leaving a duplicate.
+        final currentDefault =
+            _defaultPlatforms
+                .where((item) => platformKey(item) == platformKey(platform))
+                .firstOrNull ??
+            _defaultPlatforms
+                .where(
+                  (item) =>
+                      item.packageName == platform.packageName &&
+                      (item.name == platform.name ||
+                          (platform.packageName == 'me.ele' &&
+                              platform.name == '饿了么')),
+                )
+                .firstOrNull;
+        return currentDefault?.copyWith(isEnabled: platform.isEnabled) ??
+            platform;
+      })
+      .toList();
+  final orderedPlatforms = _sortPlatforms(refreshedPlatforms);
+  final existingPackages = orderedPlatforms.map(platformKey).toSet();
   final additions = _defaultPlatforms.where(
     (platform) =>
         allowedPackages.contains(platform.packageName) &&
-        !existingPackages.contains(platform.packageName),
+        !existingPackages.contains(platformKey(platform)),
   );
   if (additions.isEmpty) {
-    return profile.copyWith(platforms: refreshedPlatforms);
+    return profile.copyWith(platforms: orderedPlatforms);
   }
 
-  final chatGpt = refreshedPlatforms
+  final chatGpt = orderedPlatforms
       .where((platform) => platform.packageName == 'com.openai.chatgpt')
       .toList();
   return profile.copyWith(
-    platforms: [
-      ...refreshedPlatforms.where(
+    platforms: _sortPlatforms([
+      ...orderedPlatforms.where(
         (platform) => platform.packageName != 'com.openai.chatgpt',
       ),
       ...additions,
       ...chatGpt,
-    ],
+    ]),
   );
 }
 
@@ -1138,29 +1278,52 @@ class _SearchHomePageState extends State<SearchHomePage> {
                 (item) => SearchPlatform.fromJson(item as Map<String, dynamic>),
               ),
             ];
-      final chatGpt = loadedPlatforms
+      final catalogPlatforms = loadedPlatforms.where((platform) {
+        return !(platform.isBuiltIn &&
+            platform.packageName == 'com.sankuai.meituan' &&
+            platform.name == '美团外卖');
+      }).toList();
+      final migratedPlatforms = needsCatalogMigration
+          ? catalogPlatforms.map((platform) {
+              final builtIn = _defaultPlatforms
+                  .where(
+                    (item) =>
+                        item.packageName == platform.packageName &&
+                        (item.name == platform.name ||
+                            (platform.packageName == 'me.ele' &&
+                                platform.name == '饿了么')),
+                  )
+                  .firstOrNull;
+              return builtIn?.copyWith(isEnabled: platform.isEnabled) ??
+                  platform;
+            }).toList()
+          : catalogPlatforms;
+      final chatGpt = migratedPlatforms
           .where((platform) => platform.packageName == 'com.openai.chatgpt')
           .firstOrNull;
       final platforms = [
-        ...loadedPlatforms.where(
+        ...migratedPlatforms.where(
           (platform) => platform.packageName != 'com.openai.chatgpt',
         ),
         chatGpt ?? _defaultPlatforms.last,
       ];
-      final decodedProfiles = profilesRaw == null
-          ? _initialProfiles(platforms)
-          : (jsonDecode(profilesRaw) as List)
-                .map(
-                  (item) =>
-                      SearchProfile.fromJson(item as Map<String, dynamic>),
-                )
-                .map(
-                  (profile) => needsCatalogMigration
-                      ? _mergeAdditionalBuiltIns(profile)
-                      : profile,
-                )
-                .where((profile) => profile.platforms.isNotEmpty)
-                .toList();
+      final decodedProfiles =
+          (profilesRaw == null
+                  ? _initialProfiles(platforms)
+                  : (jsonDecode(profilesRaw) as List)
+                        .map(
+                          (item) => SearchProfile.fromJson(
+                            item as Map<String, dynamic>,
+                          ),
+                        )
+                        .toList())
+              .map(
+                (profile) => needsCatalogMigration
+                    ? _mergeAdditionalBuiltIns(profile)
+                    : profile,
+              )
+              .where((profile) => profile.platforms.isNotEmpty)
+              .toList();
       final profiles = decodedProfiles.isEmpty
           ? _initialProfiles(platforms)
           : decodedProfiles;
@@ -1241,6 +1404,11 @@ class _SearchHomePageState extends State<SearchHomePage> {
       status = await _channel.invokeMethod<String>('openSearch', {
         'packageName': platform.packageName,
         'deepLinks': platform.buildDeepLinks(_keyword),
+        'targetActivity': platform.targetActivity,
+        'intentExtras': platform.buildIntentExtras(_keyword),
+        'intentAction': platform.intentAction,
+        'mimeType': platform.mimeType,
+        'fallbackPolicy': platform.fallbackPolicy,
       });
     } on PlatformException {
       status = 'error';
@@ -1967,6 +2135,10 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
           .invokeMapMethod<dynamic, dynamic>('diagnoseSearch', {
             'packageName': platform.packageName,
             'deepLinks': platform.buildDeepLinks('KeyGo测试'),
+            'targetActivity': platform.targetActivity,
+            'intentExtras': platform.buildIntentExtras('KeyGo测试'),
+            'intentAction': platform.intentAction,
+            'mimeType': platform.mimeType,
           });
     } catch (_) {}
     if (!mounted) return;
@@ -2138,32 +2310,34 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
             ),
             itemBuilder: (context, index) {
               final platform = _platforms[index];
-              return Card(
+              return RepaintBoundary(
                 key: ValueKey(
                   '$_activeProfileId-${platform.packageName}-$index',
                 ),
-                elevation: 0,
-                color: Theme.of(context).colorScheme.surface,
-                surfaceTintColor: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(18),
-                  side: BorderSide(
-                    color: Theme.of(context).colorScheme.outlineVariant,
-                  ),
-                ),
-                child: _PlatformTile(
-                  platform: platform,
-                  reorderIndex: index,
-                  onEnabledChanged: (isEnabled) => setState(
-                    () => _platforms[index] = platform.copyWith(
-                      isEnabled: isEnabled,
+                child: Card(
+                  elevation: 0,
+                  color: Theme.of(context).colorScheme.surface,
+                  surfaceTintColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(18),
+                    side: BorderSide(
+                      color: Theme.of(context).colorScheme.outlineVariant,
                     ),
                   ),
-                  editAction: () =>
-                      _addOrEdit(platform: platform, index: index),
-                  deleteAction: () =>
-                      setState(() => _platforms.removeAt(index)),
-                  diagnoseAction: () => _diagnose(platform),
+                  child: _PlatformTile(
+                    platform: platform,
+                    reorderIndex: index,
+                    onEnabledChanged: (isEnabled) => setState(
+                      () => _platforms[index] = platform.copyWith(
+                        isEnabled: isEnabled,
+                      ),
+                    ),
+                    editAction: () =>
+                        _addOrEdit(platform: platform, index: index),
+                    deleteAction: () =>
+                        setState(() => _platforms.removeAt(index)),
+                    diagnoseAction: () => _diagnose(platform),
+                  ),
                 ),
               );
             },
@@ -2459,11 +2633,23 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
   late final _link = TextEditingController(
     text: widget.platform?.deepLinkTemplate ?? '',
   );
+  late final _activity = TextEditingController(
+    text: widget.platform?.targetActivity ?? '',
+  );
+  late final _extras = TextEditingController(
+    text:
+        widget.platform?.intentExtras.entries
+            .map((entry) => '${entry.key}=${entry.value}')
+            .join('\n') ??
+        '',
+  );
   @override
   void dispose() {
     _name.dispose();
     _package.dispose();
     _link.dispose();
+    _activity.dispose();
+    _extras.dispose();
     super.dispose();
   }
 
@@ -2471,6 +2657,16 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
     final name = _name.text.trim();
     final package = _package.text.trim();
     final link = _link.text.trim();
+    final activity = _activity.text.trim();
+    final extras = <String, String>{};
+    for (final line in _extras.text.split('\n')) {
+      final separator = line.indexOf('=');
+      if (separator > 0) {
+        extras[line.substring(0, separator).trim()] = line
+            .substring(separator + 1)
+            .trim();
+      }
+    }
     if (name.isEmpty || package.isEmpty || !link.contains('{keyword}')) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('请填写名称、包名，以及包含 {keyword} 的链接模板')),
@@ -2485,6 +2681,8 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
         color: const Color(0xFF5B5B5B),
         packageName: package,
         deepLinkTemplate: link,
+        targetActivity: activity.isEmpty ? null : activity,
+        intentExtras: extras,
         isBuiltIn: false,
         isEnabled: widget.platform?.isEnabled ?? true,
       ),
@@ -2543,6 +2741,22 @@ class _AddPlatformSheetState extends State<_AddPlatformSheet> {
               decoration: const InputDecoration(
                 labelText: '搜索链接模板',
                 helperText: '用 {keyword} 代表用户输入的搜索词',
+              ),
+            ),
+            TextField(
+              controller: _activity,
+              decoration: const InputDecoration(
+                labelText: '目标 Activity（可选）',
+                helperText: '例如：com.example.app.SearchActivity',
+              ),
+            ),
+            TextField(
+              controller: _extras,
+              minLines: 1,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Intent Extras（可选）',
+                helperText: '每行一个 key=value，支持 {keyword}',
               ),
             ),
             const SizedBox(height: 20),
@@ -3023,6 +3237,8 @@ class _AppIcon extends StatefulWidget {
 
 class _AppIconState extends State<_AppIcon> {
   static const _channel = MethodChannel('aggregate_search/app_launcher');
+  static final Map<String, Uint8List> _iconCache = {};
+  static final Map<String, Future<Uint8List?>> _iconLoads = {};
   Uint8List? _bytes;
   @override
   void initState() {
@@ -3038,13 +3254,23 @@ class _AppIconState extends State<_AppIcon> {
 
   Future<void> _load() async {
     try {
-      final data = await _channel.invokeListMethod<int>('getAppIcon', {
-        'packageName': widget.platform.packageName,
-      });
-      if (mounted && data != null) {
-        setState(() => _bytes = Uint8List.fromList(data));
+      final packageName = widget.platform.packageName;
+      final cached = _iconCache[packageName];
+      if (cached != null) {
+        if (mounted) setState(() => _bytes = cached);
+        return;
       }
+      final bytes = await (_iconLoads[packageName] ??= _fetchIcon(packageName));
+      if (bytes != null) _iconCache[packageName] = bytes;
+      if (mounted && bytes != null) setState(() => _bytes = bytes);
     } catch (_) {}
+  }
+
+  static Future<Uint8List?> _fetchIcon(String packageName) async {
+    final data = await _channel.invokeListMethod<int>('getAppIcon', {
+      'packageName': packageName,
+    });
+    return data == null ? null : Uint8List.fromList(data);
   }
 
   Widget _fallbackIcon() => Center(
@@ -3081,6 +3307,9 @@ class _AppIconState extends State<_AppIcon> {
             child: Image.memory(
               _bytes!,
               fit: BoxFit.contain,
+              cacheWidth: 96,
+              gaplessPlayback: true,
+              filterQuality: FilterQuality.low,
               errorBuilder: (_, _, _) => DecoratedBox(
                 decoration: BoxDecoration(
                   color: widget.platform.color,

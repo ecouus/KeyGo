@@ -62,6 +62,8 @@
         <package android:name="com.smzdm.client.android"/>
         <package android:name="ctrip.android.view"/>
         <package android:name="com.netease.cloudmusic"/>
+        <package android:name="com.larus.nova"/>
+        <package android:name="me.ele"/>
         <package android:name="com.openai.chatgpt"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>

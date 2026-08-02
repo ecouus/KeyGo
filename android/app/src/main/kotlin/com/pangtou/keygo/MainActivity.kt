@@ -1,6 +1,7 @@
 package com.pangtou.keygo
 
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -27,21 +28,50 @@ class MainActivity : FlutterActivity() {
                         val packageName = call.argument<String>("packageName")
                         val deepLinks = call.argument<List<String>>("deepLinks")
                             ?: listOfNotNull(call.argument<String>("deepLink"))
+                        val targetActivity = call.argument<String>("targetActivity")
+                        val intentExtras = call.argument<Map<String, String>>("intentExtras")
+                            ?: emptyMap()
+                        val intentAction = call.argument<String>("intentAction")
+                            ?: Intent.ACTION_VIEW
+                        val mimeType = call.argument<String>("mimeType")
+                        val fallbackPolicy = call.argument<String>("fallbackPolicy") ?: "home"
                         if (packageName.isNullOrBlank() || deepLinks.isEmpty()) {
                             result.error("INVALID_ARGUMENT", "Missing app launch data", null)
                             return@setMethodCallHandler
                         }
-                        result.success(openAppSearch(packageName, deepLinks))
+                        result.success(
+                            openAppSearch(
+                                packageName,
+                                deepLinks,
+                                targetActivity,
+                                intentExtras,
+                                intentAction,
+                                mimeType,
+                                fallbackPolicy,
+                            ),
+                        )
                     }
                     "diagnoseSearch" -> {
                         val packageName = call.argument<String>("packageName")
                         val deepLinks = call.argument<List<String>>("deepLinks")
                             ?: listOfNotNull(call.argument<String>("deepLink"))
+                        val targetActivity = call.argument<String>("targetActivity")
+                        val intentAction = call.argument<String>("intentAction")
+                            ?: Intent.ACTION_VIEW
+                        val mimeType = call.argument<String>("mimeType")
                         if (packageName.isNullOrBlank() || deepLinks.isEmpty()) {
                             result.error("INVALID_ARGUMENT", "Missing app launch data", null)
                             return@setMethodCallHandler
                         }
-                        result.success(diagnoseSearch(packageName, deepLinks))
+                        result.success(
+                            diagnoseSearch(
+                                packageName,
+                                deepLinks,
+                                targetActivity,
+                                intentAction,
+                                mimeType,
+                            ),
+                        )
                     }
                     "openUri" -> {
                         val uri = call.argument<String>("uri")
@@ -63,12 +93,32 @@ class MainActivity : FlutterActivity() {
         }, 120)
     }
 
-    private fun openAppSearch(packageName: String, deepLinks: List<String>): String {
+    private fun openAppSearch(
+        packageName: String,
+        deepLinks: List<String>,
+        targetActivity: String?,
+        intentExtras: Map<String, String>,
+        intentAction: String,
+        mimeType: String?,
+        fallbackPolicy: String,
+    ): String {
         if (!isPackageInstalled(packageName)) return "notInstalled"
         deepLinks.forEach { deepLink ->
-            val searchIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+            val uri = Uri.parse(deepLink)
+            val searchIntent = Intent(intentAction).apply {
+                if (intentAction == Intent.ACTION_VIEW) {
+                    data = uri
+                } else if (!mimeType.isNullOrBlank()) {
+                    type = mimeType
+                }
                 setPackage(packageName)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (!targetActivity.isNullOrBlank()) {
+                    component = ComponentName(packageName, targetActivity)
+                }
+                intentExtras.forEach { (key, value) ->
+                    putExtra(key, value)
+                }
             }
             try {
                 startActivity(searchIntent)
@@ -77,6 +127,7 @@ class MainActivity : FlutterActivity() {
                 // Try the next platform-specific fallback before opening its home page.
             }
         }
+        if (fallbackPolicy == "none") return "error"
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName) ?: return "error"
         return try { startActivity(launchIntent); "home" } catch (_: Exception) { "error" }
     }
@@ -88,7 +139,13 @@ class MainActivity : FlutterActivity() {
         false
     }
 
-    private fun diagnoseSearch(packageName: String, deepLinks: List<String>): Map<String, Any> {
+    private fun diagnoseSearch(
+        packageName: String,
+        deepLinks: List<String>,
+        targetActivity: String?,
+        intentAction: String,
+        mimeType: String?,
+    ): Map<String, Any> {
         val installed = isPackageInstalled(packageName)
         if (!installed) return mapOf(
             "status" to "notInstalled",
@@ -97,8 +154,14 @@ class MainActivity : FlutterActivity() {
         )
 
         val supported = deepLinks.any { deepLink ->
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+            val intent = Intent(intentAction, Uri.parse(deepLink)).apply {
+                if (intentAction != Intent.ACTION_VIEW && !mimeType.isNullOrBlank()) {
+                    type = mimeType
+                }
                 setPackage(packageName)
+                if (!targetActivity.isNullOrBlank()) {
+                    component = ComponentName(packageName, targetActivity)
+                }
             }
             packageManager.queryIntentActivities(
                 intent,
