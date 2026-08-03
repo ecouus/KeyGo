@@ -2,8 +2,8 @@
 
 ## Versioning policy
 
-- The current stable baseline is `v2.0.3` (`2.0.3+6097`).
-- The next stable release must be `v2.0.4`, followed by sequential patch releases.
+- The current stable baseline is `v2.1.2` (`2.1.2+6127`; arm64 APK versionCode `8127`).
+- The next stable release must be `v2.1.3`, followed by sequential patch releases.
 - Unapproved test builds use sequential `v0.0.x` preview names and do not receive Git tags or GitHub Releases.
 - Android build numbers always increase across previews and stable releases. The latest preview before this release is `0.0.27+6096`; `v2.0.3` uses `2.0.3+6097`.
 - The Flutter version, APK filename, release record, and Git tag must use the same version: for example, `releases/KeyGo-v2.0.1-arm64-v8a.apk` and `v2.0.1`.
@@ -11,6 +11,7 @@
 
 | Version | APK | Notes |
 | --- | --- | --- |
+| v2.1.2 | `releases/KeyGo-v2.1.2-arm64-v8a.apk` | Adds the About KeyGo update flow with GitHub Release checking, route selection, SHA-256 verification, download and installation handoff; improves AI conversation layout, Markdown rendering, model persistence and dropdowns; refines platform ordering and fixes AI conversation SQLite shutdown races. Flutter static analysis and 60 tests passed; verified on Android emulator. |
 | v2.0.3 | `releases/KeyGo-v2.0.3-arm64-v8a.apk` | Adds AI model first-token testing, real-time AI settings saving, AI input/loading refinements, cancellable/limited concurrent tests, stream timeout protection, safer custom-app detection, and bounded icon caches. |
 | v2.0.2 | `releases/KeyGo-v2.0.2-arm64-v8a.apk` | Adds the platform template library, installed-app filtering, configuration backup/import, Android share and process-text entry points, and AI conversation history. |
 | v2.0.0 | `releases/KeyGo-v2.0.0-arm64-v8a.apk` | Current stable release with rounded neutral UI, cancellable AI web search, platform diagnostics, multiple search profiles, and corrected route keyboard focus. |
