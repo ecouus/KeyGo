@@ -6,12 +6,16 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Build
 import android.net.Uri
+import android.provider.Settings
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
 
 class MainActivity : FlutterActivity() {
     private val backupPickerRequestCode = 4401
@@ -85,6 +89,10 @@ class MainActivity : FlutterActivity() {
                     "openUri" -> {
                         val uri = call.argument<String>("uri")
                         result.success(uri?.let(::openUri) ?: false)
+                    }
+                    "installApk" -> {
+                        val path = call.argument<String>("path")
+                        result.success(path?.let(::installApk) ?: "failed")
                     }
                     "getAppIcon" -> {
                         val packageName = call.argument<String>("packageName")
@@ -177,6 +185,44 @@ class MainActivity : FlutterActivity() {
             target.requestFocus()
             inputManager.showSoftInput(target, InputMethodManager.SHOW_FORCED)
         }, 120)
+    }
+
+    private fun installApk(path: String): String {
+        return try {
+            val updateDirectory = File(cacheDir, "updates").canonicalFile
+            val apk = File(path).canonicalFile
+            if (!apk.isFile ||
+                apk.extension.lowercase() != "apk" ||
+                apk.parentFile?.canonicalFile != updateDirectory
+            ) {
+                return "failed"
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                !packageManager.canRequestPackageInstalls()
+            ) {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName"),
+                    ),
+                )
+                return "permissionRequired"
+            }
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.fileprovider",
+                apk,
+            )
+            startActivity(
+                Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "application/vnd.android.package-archive")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },
+            )
+            "opened"
+        } catch (_: Exception) {
+            "failed"
+        }
     }
 
     private fun openAppSearch(

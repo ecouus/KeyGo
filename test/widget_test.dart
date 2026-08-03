@@ -12,6 +12,12 @@ void main() {
   sqfliteFfiInit();
   databaseFactory = databaseFactoryFfi;
 
+  Future<void> disposeTestApp(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+
   test('问候和简单算术不触发联网搜索', () {
     expect(shouldUseWebSearch('你好'), isFalse);
     expect(shouldUseWebSearch('Hello!'), isFalse);
@@ -21,6 +27,7 @@ void main() {
 
   testWidgets('首页展示搜索输入框', (tester) async {
     await tester.pumpWidget(const SearchLauncherApp());
+    addTearDown(() => disposeTestApp(tester));
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('KeyGo'), findsOneWidget);
@@ -312,6 +319,20 @@ void main() {
 
     expect(find.text('测试连接'), findsOneWidget);
     expect(find.text('获取可用模型'), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('测试连接'),
+        matching: find.byType(OutlinedButton),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.ancestor(
+        of: find.text('获取可用模型'),
+        matching: find.byType(OutlinedButton),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('保存配置'), findsNothing);
     expect(find.text('删除 Key'), findsNothing);
     expect(find.byType(Switch), findsOneWidget);
@@ -361,13 +382,21 @@ void main() {
           activeProfileId: 'default',
           themeMode: ThemeMode.system,
           displayMode: PlatformDisplayMode.list,
-          installedOnly: false,
           onThemeChanged: (_) {},
           onDisplayModeChanged: (_) {},
-          onInstalledOnlyChanged: (_) {},
         ),
       ),
     );
+    await tester.pumpAndSettle();
+    expect(find.text('仅显示已安装平台'), findsNothing);
+    expect(find.text('平台配置'), findsOneWidget);
+    expect(find.text('导出并分享备份'), findsNothing);
+    expect(find.text('从文件导入备份'), findsNothing);
+    await tester.tap(find.text('备份'));
+    await tester.pumpAndSettle();
+    expect(find.text('导出备份'), findsOneWidget);
+    expect(find.text('导入备份'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('版本 0.0.23'),
@@ -400,7 +429,6 @@ void main() {
       'ai_enabled': true,
       'ai_model': 'test-model',
     });
-    await AiConversationStore().save([conversation]);
     FlutterSecureStorage.setMockInitialValues({'ai_api_key': 'test-key'});
     const channel = MethodChannel('aggregate_search/app_launcher');
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -412,11 +440,14 @@ void main() {
       },
     );
 
-    await tester.pumpWidget(const SearchLauncherApp());
+    await tester.pumpWidget(
+      SearchLauncherApp(initialAiConversations: [conversation]),
+    );
+    addTearDown(() => disposeTestApp(tester));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('历史记录'));
     await tester.pumpAndSettle();
-    expect(find.text('搜索记录'), findsOneWidget);
+    expect(find.text('搜索记录'), findsWidgets);
     expect(find.text('AI 对话'), findsOneWidget);
     await tester.tap(find.text('AI 对话'));
     await tester.pumpAndSettle();
@@ -434,7 +465,55 @@ void main() {
 
     await tester.tap(find.byTooltip('删除这个对话'));
     await tester.pumpAndSettle();
+    expect(find.text('删除对话'), findsOneWidget);
+    expect(find.text('确定删除“我的历史问题”吗？删除后无法恢复。'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(find.text('我的历史问题'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('删除这个对话'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
     expect(find.text('还没有 AI 历史对话'), findsOneWidget);
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      null,
+    );
+  });
+
+  testWidgets('搜索记录和 AI 对话在同一历史面板内平滑切换', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    const channel = MethodChannel('aggregate_search/app_launcher');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      channel,
+      (call) async => switch (call.method) {
+        'isPackageInstalled' => true,
+        'getAppVersion' => 'test',
+        _ => null,
+      },
+    );
+
+    await tester.pumpWidget(const SearchLauncherApp());
+    addTearDown(() => disposeTestApp(tester));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('历史记录'));
+    await tester.pumpAndSettle();
+    final sheetElement = tester.element(find.byType(BottomSheet));
+
+    await tester.tap(find.text('AI 对话'));
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(find.text('AI 历史对话'), findsOneWidget);
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(tester.element(find.byType(BottomSheet)), same(sheetElement));
+
+    await tester.tap(find.text('搜索记录').first);
+    await tester.pump(const Duration(milliseconds: 220));
+    expect(find.byType(BottomSheet), findsOneWidget);
+    expect(tester.element(find.byType(BottomSheet)), same(sheetElement));
+    expect(tester.takeException(), isNull);
+
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
       channel,
       null,

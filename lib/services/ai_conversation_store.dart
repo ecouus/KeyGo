@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -113,6 +115,9 @@ class AiConversationStore {
   final String? _databasePath;
   Database? _database;
   Future<Database>? _openingDatabase;
+  Future<void>? _closingDatabase;
+  var _activeLoads = 0;
+  Completer<void>? _idleLoads;
 
   Future<Database> _open() {
     final existing = _database;
@@ -168,38 +173,47 @@ CREATE TABLE ai_messages (
   }
 
   Future<List<AiConversation>> load() async {
-    final database = await _open();
-    final conversationRows = await database.query(
-      'ai_conversations',
-      orderBy: 'updated_at DESC',
-      limit: maxConversations,
-    );
-    if (conversationRows.isEmpty) return [];
-    final ids = conversationRows.map((row) => row['id'] as String).toList();
-    final placeholders = List.filled(ids.length, '?').join(',');
-    final messageRows = await database.rawQuery(
-      'SELECT * FROM ai_messages WHERE conversation_id IN ($placeholders) '
-      'ORDER BY conversation_id, position',
-      ids,
-    );
-    final messagesByConversation = <String, List<AiChatMessage>>{};
-    for (final row in messageRows) {
-      messagesByConversation
-          .putIfAbsent(row['conversation_id'] as String, () => [])
-          .add(_messageFromRow(row));
+    _activeLoads++;
+    try {
+      final database = await _open();
+      final conversationRows = await database.query(
+        'ai_conversations',
+        orderBy: 'updated_at DESC',
+        limit: maxConversations,
+      );
+      if (conversationRows.isEmpty) return [];
+      final ids = conversationRows.map((row) => row['id'] as String).toList();
+      final placeholders = List.filled(ids.length, '?').join(',');
+      final messageRows = await database.rawQuery(
+        'SELECT * FROM ai_messages WHERE conversation_id IN ($placeholders) '
+        'ORDER BY conversation_id, position',
+        ids,
+      );
+      final messagesByConversation = <String, List<AiChatMessage>>{};
+      for (final row in messageRows) {
+        messagesByConversation
+            .putIfAbsent(row['conversation_id'] as String, () => [])
+            .add(_messageFromRow(row));
+      }
+      return conversationRows
+          .map(
+            (row) => AiConversation(
+              id: row['id'] as String,
+              title: row['title'] as String,
+              createdAt: _dateFromDatabase(row['created_at']),
+              updatedAt: _dateFromDatabase(row['updated_at']),
+              messages: messagesByConversation[row['id']] ?? const [],
+            ),
+          )
+          .where((conversation) => conversation.messages.isNotEmpty)
+          .toList();
+    } finally {
+      _activeLoads--;
+      if (_activeLoads == 0) {
+        _idleLoads?.complete();
+        _idleLoads = null;
+      }
     }
-    return conversationRows
-        .map(
-          (row) => AiConversation(
-            id: row['id'] as String,
-            title: row['title'] as String,
-            createdAt: _dateFromDatabase(row['created_at']),
-            updatedAt: _dateFromDatabase(row['updated_at']),
-            messages: messagesByConversation[row['id']] ?? const [],
-          ),
-        )
-        .where((conversation) => conversation.messages.isNotEmpty)
-        .toList();
   }
 
   Future<void> save(List<AiConversation> conversations) async {
@@ -318,7 +332,20 @@ WHERE id NOT IN (
   static DateTime _dateFromDatabase(Object? value) =>
       DateTime.fromMicrosecondsSinceEpoch(value as int, isUtc: true).toLocal();
 
-  Future<void> close() async {
+  Future<void> close() => _closingDatabase ??= _closeDatabase();
+
+  Future<void> _closeDatabase() async {
+    if (_activeLoads > 0) {
+      await (_idleLoads ??= Completer<void>()).future;
+    }
+    final opening = _openingDatabase;
+    if (opening != null) {
+      try {
+        await opening;
+      } catch (_) {
+        // 打开失败时没有数据库句柄需要释放。
+      }
+    }
     final database = _database;
     _database = null;
     _openingDatabase = null;

@@ -16,6 +16,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:shadcn_ui/shadcn_ui.dart' hide LucideIcons;
 
 import 'models/action_identity.dart';
+import 'pages/about_keygo_page.dart';
 import 'platform_catalog.dart';
 import 'platform_installation_service.dart';
 import 'services/ai_fallback_policy.dart';
@@ -24,6 +25,7 @@ import 'services/ai_conversation_store.dart';
 import 'services/config_backup_service.dart';
 import 'services/mcp_client.dart';
 import 'services/search_agent_service.dart';
+import 'services/update_service.dart';
 import 'widgets/search_agent_widgets.dart';
 
 void main() => runApp(const SearchLauncherApp());
@@ -102,6 +104,12 @@ bool shouldUseWebSearch(String question) {
   return !RegExp(r'^[\d\s+\-*/().=]+$').hasMatch(normalized);
 }
 
+String _normalizeAiMarkdown(String content) =>
+    content.replaceAllMapped(RegExp(r'\*\*([^*\n]*)\*\*'), (match) {
+      final text = match.group(1)!.trim();
+      return text.isEmpty ? '' : '**$text** ';
+    });
+
 String _researchBrief(AiTask? task) {
   final depth = switch (task?.searchDepth ?? AiSearchDepth.standard) {
     AiSearchDepth.quick => '快速：尽力覆盖至少 2 个检索方向，优先给出结论。',
@@ -136,6 +144,7 @@ class AiSettingsStore {
   static const _modelKey = 'ai_model';
   static const _promptKey = 'ai_system_prompt';
   static const _connectivityKey = 'ai_connectivity_mode';
+  static const _availableModelsKey = 'ai_available_models';
   static const _secureStorage = FlutterSecureStorage();
 
   static Future<(AiSettings, String)> load() async {
@@ -167,6 +176,16 @@ class AiSettingsStore {
           ? _secureStorage.delete(key: _keyName)
           : _secureStorage.write(key: _keyName, value: apiKey),
     ]);
+  }
+
+  static Future<List<String>> loadAvailableModels() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getStringList(_availableModelsKey) ?? const [];
+  }
+
+  static Future<void> saveAvailableModels(List<String> models) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setStringList(_availableModelsKey, models);
   }
 }
 
@@ -712,7 +731,14 @@ class AiRequest {
 }
 
 class SearchLauncherApp extends StatefulWidget {
-  const SearchLauncherApp({super.key});
+  const SearchLauncherApp({
+    super.key,
+    this.conversationStore,
+    this.initialAiConversations,
+  });
+
+  final AiConversationStore? conversationStore;
+  final List<AiConversation>? initialAiConversations;
 
   @override
   State<SearchLauncherApp> createState() => _SearchLauncherAppState();
@@ -789,16 +815,20 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
             onSecondary: Colors.white,
             secondaryContainer: const Color(0xFFF2F2F2),
             onSecondaryContainer: const Color(0xFF1D1D1F),
-            surface: Colors.white,
+            surface: const Color(0xFFFAFAFA),
             surfaceContainerHighest: const Color(0xFFF2F2F2),
             outlineVariant: const Color(0xFFE9E9E9),
             onSurface: const Color(0xFF1D1D1F),
             onSurfaceVariant: const Color(0xFF777777),
           ),
-      scaffoldBackgroundColor: Colors.white,
-      canvasColor: Colors.white,
+      scaffoldBackgroundColor: const Color(0xFFFAFAFA),
+      canvasColor: const Color(0xFFFAFAFA),
+      cardTheme: const CardThemeData(
+        color: Colors.white,
+        surfaceTintColor: Colors.transparent,
+      ),
       dialogTheme: DialogThemeData(
-        backgroundColor: Colors.white,
+        backgroundColor: Color(0xFFFAFAFA),
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       ),
@@ -845,10 +875,16 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
       ),
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (_) =>
+            const Icon(LucideIcons.chevronLeft, size: 26),
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.white,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
+        leadingWidth: 48,
+        titleSpacing: 0,
         titleTextStyle: TextStyle(
           color: Color(0xFF18181A),
           fontSize: 21,
@@ -928,9 +964,15 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
         backgroundColor: Color(0xFF1B1B1E),
         surfaceTintColor: Colors.transparent,
       ),
+      actionIconTheme: ActionIconThemeData(
+        backButtonIconBuilder: (_) =>
+            const Icon(LucideIcons.chevronLeft, size: 26),
+      ),
       appBarTheme: const AppBarTheme(
         backgroundColor: Color(0xFF141414),
         surfaceTintColor: Colors.transparent,
+        leadingWidth: 48,
+        titleSpacing: 0,
       ),
     ),
     builder: (context, child) => ShadTheme(
@@ -948,6 +990,8 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
       displayMode: _displayMode,
       onThemeChanged: _setTheme,
       onDisplayModeChanged: _setDisplayMode,
+      conversationStore: widget.conversationStore,
+      initialAiConversations: widget.initialAiConversations,
     ),
   );
 }
@@ -1517,25 +1561,31 @@ class SearchHomePage extends StatefulWidget {
     required this.displayMode,
     required this.onThemeChanged,
     required this.onDisplayModeChanged,
+    this.conversationStore,
+    this.initialAiConversations,
   });
   final ThemeMode themeMode;
   final PlatformDisplayMode displayMode;
   final ValueChanged<ThemeMode> onThemeChanged;
   final ValueChanged<PlatformDisplayMode> onDisplayModeChanged;
+  final AiConversationStore? conversationStore;
+  final List<AiConversation>? initialAiConversations;
   @override
   State<SearchHomePage> createState() => _SearchHomePageState();
 }
 
-class _SearchHomePageState extends State<SearchHomePage> {
+class _SearchHomePageState extends State<SearchHomePage>
+    with WidgetsBindingObserver {
   static const _channel = MethodChannel('aggregate_search/app_launcher');
   static const _installationService = PlatformInstallationService();
-  static final _conversationStore = AiConversationStore();
+  late final AiConversationStore _conversationStore =
+      widget.conversationStore ?? AiConversationStore();
+  bool get _ownsConversationStore => widget.conversationStore == null;
   final _controller = TextEditingController();
   final _focusNode = FocusNode();
   String _keyword = '';
   List<String> _history = [];
   bool _privateSearch = false;
-  bool _installedOnly = false;
   Map<String, bool> _installationStatus = const {};
   List<SearchProfile> _profiles = _initialProfiles(_defaultPlatforms);
   String _activeProfileId = 'all';
@@ -1563,14 +1613,14 @@ class _SearchHomePageState extends State<SearchHomePage> {
       .where(
         (platform) =>
             platform.isEnabled &&
-            (!_installedOnly ||
-                _installationStatus[platform.packageName] == true),
+            _installationStatus[platform.packageName] == true,
       )
       .toList();
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'sharedText') {
         _receiveSharedText(call.arguments as String?);
@@ -1578,13 +1628,72 @@ class _SearchHomePageState extends State<SearchHomePage> {
     });
     _loadLocalData();
     _loadAiSettings();
-    _loadAiConversations();
+    if (widget.initialAiConversations != null) {
+      _aiConversations = [...widget.initialAiConversations!];
+    } else {
+      _loadAiConversations();
+    }
     _loadInitialSharedText();
     _requestFocusAndKeyboard();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _checkStartupUpdate());
     _controller.addListener(() {
       final value = _controller.text.trim();
       if (value != _keyword) setState(() => _keyword = value);
     });
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshInstallationStatus();
+    }
+  }
+
+  Future<void> _checkStartupUpdate() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(UpdateService.autoCheckPreferenceKey) != true ||
+        !mounted) {
+      return;
+    }
+    final service = UpdateService();
+    try {
+      final currentVersion =
+          await _channel.invokeMethod<String>('getAppVersion') ?? '0.0.0';
+      final update = await service.checkForUpdate(currentVersion);
+      if (update == null || !mounted) return;
+      final openDetails = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('发现新版本 ${update.tagName}'),
+          content: Text(
+            update.releaseNotes.isEmpty
+                ? 'GitHub 已发布新的 KeyGo APK。'
+                : update.releaseNotes,
+            maxLines: 8,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('稍后'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('查看更新'),
+            ),
+          ],
+        ),
+      );
+      if (openDetails == true && mounted) {
+        await Navigator.of(
+          context,
+        ).push(MaterialPageRoute(builder: (_) => const AboutKeyGoPage()));
+      }
+    } catch (_) {
+      // Startup checks stay silent; manual checks explain network/API errors.
+    } finally {
+      service.close();
+    }
   }
 
   Future<void> _loadInitialSharedText() async {
@@ -1943,6 +2052,18 @@ class _SearchHomePageState extends State<SearchHomePage> {
   }
 
   Future<void> _deleteAiConversation(String id) async {
+    if (widget.initialAiConversations != null) {
+      setState(() {
+        _aiConversations = _aiConversations
+            .where((conversation) => conversation.id != id)
+            .toList();
+        if (_activeAiConversation?.id == id) {
+          _activeAiConversation = null;
+          _aiAnswer = '';
+        }
+      });
+      return;
+    }
     final conversations = await _conversationStore.delete(id);
     if (!mounted) return;
     setState(() {
@@ -1956,7 +2077,9 @@ class _SearchHomePageState extends State<SearchHomePage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _aiRequest?.cancel();
+    if (_ownsConversationStore) unawaited(_conversationStore.close());
     _channel.setMethodCallHandler(null);
     _controller.dispose();
     _focusNode.dispose();
@@ -2076,10 +2199,10 @@ class _SearchHomePageState extends State<SearchHomePage> {
         }
       }
       if (mounted) {
+        await prefs.remove('installed_only');
         setState(() {
           _history = prefs.getStringList('search_history') ?? [];
           _privateSearch = prefs.getBool('private_search') ?? false;
-          _installedOnly = prefs.getBool('installed_only') ?? false;
           _profiles = profiles;
           _activeProfileId = active;
         });
@@ -2113,15 +2236,6 @@ class _SearchHomePageState extends State<SearchHomePage> {
       ),
     );
     if (mounted) setState(() => _installationStatus = statuses);
-  }
-
-  Future<void> _setInstalledOnly(bool value) async {
-    setState(() => _installedOnly = value);
-    await (await SharedPreferences.getInstance()).setBool(
-      'installed_only',
-      value,
-    );
-    if (value) await _refreshInstallationStatus();
   }
 
   Future<void> _saveSearch(String keyword) async {
@@ -2175,8 +2289,14 @@ class _SearchHomePageState extends State<SearchHomePage> {
     return '${local.month}月${local.day}日 ${two(local.hour)}:${two(local.minute)}';
   }
 
-  Future<void> _showAiConversationHistory() async {
-    final nextTab = await showModalBottomSheet<String>(
+  Future<void> _showAiConversationHistory() =>
+      _showHistoryCenter(initialAiTab: true);
+
+  Future<void> _showHistory() => _showHistoryCenter(initialAiTab: false);
+
+  Future<void> _showHistoryCenter({required bool initialAiTab}) async {
+    var showAiTab = initialAiTab;
+    await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
@@ -2186,9 +2306,7 @@ class _SearchHomePageState extends State<SearchHomePage> {
       clipBehavior: Clip.antiAlias,
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, setSheetState) => Container(
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(context).height * .78,
-          ),
+          height: MediaQuery.sizeOf(context).height * .74,
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
           child: SafeArea(
             top: false,
@@ -2210,91 +2328,218 @@ class _SearchHomePageState extends State<SearchHomePage> {
                       ButtonSegment(value: false, label: Text('搜索记录')),
                       ButtonSegment(value: true, label: Text('AI 对话')),
                     ],
-                    selected: const {true},
+                    selected: {showAiTab},
                     showSelectedIcon: false,
-                    onSelectionChanged: (_) =>
-                        Navigator.pop(sheetContext, 'search'),
+                    onSelectionChanged: (selection) =>
+                        setSheetState(() => showAiTab = selection.first),
                   ),
                 ),
                 const SizedBox(height: 14),
-                Row(
-                  children: [
-                    const Text(
-                      'AI 历史对话',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
+                Expanded(
+                  child: AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    layoutBuilder: (currentChild, previousChildren) => Stack(
+                      fit: StackFit.expand,
+                      children: [...previousChildren, ?currentChild],
+                    ),
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(.025, 0),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
                       ),
                     ),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: () {
-                        Navigator.pop(sheetContext);
-                        _newAiConversation();
-                      },
-                      icon: const Icon(LucideIcons.plus, size: 16),
-                      label: const Text('新对话'),
-                    ),
-                  ],
-                ),
-                const Divider(height: 18),
-                if (_aiConversations.isEmpty)
-                  const Expanded(
-                    child: Center(
-                      child: Text(
-                        '还没有 AI 历史对话',
-                        style: TextStyle(color: Color(0xFF858585)),
-                      ),
-                    ),
-                  )
-                else
-                  Expanded(
-                    child: ListView.separated(
-                      itemCount: _aiConversations.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, index) {
-                        final conversation = _aiConversations[index];
-                        final turns = conversation.messages
-                            .where((message) => message.role == 'user')
-                            .length;
-                        return ListTile(
-                          contentPadding: const EdgeInsets.only(left: 4),
-                          leading: const CircleAvatar(
-                            child: Icon(LucideIcons.sparkles, size: 17),
-                          ),
-                          title: Text(
-                            conversation.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          subtitle: Text(
-                            '${_conversationTime(conversation.updatedAt)} · $turns 轮',
-                          ),
-                          trailing: IconButton(
-                            tooltip: '删除这个对话',
-                            onPressed: () async {
-                              await _deleteAiConversation(conversation.id);
-                              setSheetState(() {});
-                            },
-                            icon: const Icon(LucideIcons.trash2, size: 18),
-                          ),
-                          onTap: () {
-                            Navigator.pop(sheetContext);
-                            _restoreAiConversation(conversation);
-                          },
-                        );
-                      },
+                    child: KeyedSubtree(
+                      key: ValueKey(showAiTab),
+                      child: showAiTab
+                          ? _buildAiHistoryTab(sheetContext, setSheetState)
+                          : _buildSearchHistoryTab(sheetContext, setSheetState),
                     ),
                   ),
+                ),
               ],
             ),
           ),
         ),
       ),
     );
-    if (nextTab == 'search' && mounted) await _showHistory();
   }
+
+  Widget _buildAiHistoryTab(
+    BuildContext sheetContext,
+    StateSetter setSheetState,
+  ) => Column(
+    children: [
+      Row(
+        children: [
+          const Text(
+            'AI 历史对话',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          ),
+          const Spacer(),
+          TextButton.icon(
+            onPressed: () {
+              Navigator.pop(sheetContext);
+              _newAiConversation();
+            },
+            icon: const Icon(LucideIcons.messageCirclePlus, size: 17),
+            label: const Text('新对话'),
+          ),
+        ],
+      ),
+      const Divider(height: 18),
+      if (_aiConversations.isEmpty)
+        const Expanded(
+          child: Center(
+            child: Text(
+              '还没有 AI 历史对话',
+              style: TextStyle(color: Color(0xFF858585)),
+            ),
+          ),
+        )
+      else
+        Expanded(
+          child: ListView.separated(
+            itemCount: _aiConversations.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (_, index) {
+              final conversation = _aiConversations[index];
+              final turns = conversation.messages
+                  .where((message) => message.role == 'user')
+                  .length;
+              return ListTile(
+                contentPadding: const EdgeInsets.only(left: 4),
+                leading: const CircleAvatar(
+                  child: Icon(LucideIcons.sparkles, size: 17),
+                ),
+                title: Text(
+                  conversation.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                subtitle: Text(
+                  '${_conversationTime(conversation.updatedAt)} · $turns 轮',
+                ),
+                trailing: IconButton(
+                  tooltip: '删除这个对话',
+                  onPressed: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: sheetContext,
+                      builder: (dialogContext) => AlertDialog(
+                        title: const Text('删除对话'),
+                        content: Text('确定删除“${conversation.title}”吗？删除后无法恢复。'),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.pop(dialogContext, false),
+                            child: const Text('取消'),
+                          ),
+                          FilledButton(
+                            onPressed: () => Navigator.pop(dialogContext, true),
+                            child: const Text('删除'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed != true || !sheetContext.mounted) return;
+                    await _deleteAiConversation(conversation.id);
+                    if (!sheetContext.mounted) return;
+                    setSheetState(() {});
+                  },
+                  icon: const Icon(LucideIcons.trash2, size: 18),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _restoreAiConversation(conversation);
+                },
+              );
+            },
+          ),
+        ),
+    ],
+  );
+
+  Widget _buildSearchHistoryTab(
+    BuildContext sheetContext,
+    StateSetter setSheetState,
+  ) => Column(
+    children: [
+      Row(
+        children: [
+          const Text(
+            '搜索记录',
+            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800),
+          ),
+          const Spacer(),
+          if (_history.isNotEmpty)
+            TextButton(
+              onPressed: () async {
+                await _clearHistory();
+                setSheetState(() {});
+              },
+              child: const Text('清空'),
+            ),
+        ],
+      ),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: _privateSearch,
+        title: const Text(
+          '隐私模式',
+          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+        ),
+        subtitle: const Text('开启后新搜索和 AI 对话不写入记录'),
+        onChanged: (value) async {
+          await _setPrivateSearch(value);
+          setSheetState(() {});
+        },
+      ),
+      const Divider(height: 1),
+      const SizedBox(height: 6),
+      if (_history.isEmpty)
+        const Expanded(
+          child: Center(
+            child: Text('还没有搜索记录', style: TextStyle(color: Color(0xFF858585))),
+          ),
+        )
+      else
+        Expanded(
+          child: ListView.separated(
+            itemCount: _history.length,
+            separatorBuilder: (_, _) => const Divider(height: 1),
+            itemBuilder: (_, index) {
+              final keyword = _history[index];
+              return ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(
+                  Icons.history_rounded,
+                  color: Color(0xFF777777),
+                ),
+                title: Text(keyword),
+                trailing: IconButton(
+                  tooltip: '删除这条记录',
+                  icon: const Icon(LucideIcons.x, size: 17),
+                  onPressed: () async {
+                    await _removeHistory(keyword);
+                    setSheetState(() {});
+                  },
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _useHistory(keyword);
+                },
+              );
+            },
+          ),
+        ),
+    ],
+  );
 
   Future<void> _open(SearchPlatform platform) async {
     if (_keyword.isEmpty || _opening) return;
@@ -2343,128 +2588,6 @@ class _SearchHomePageState extends State<SearchHomePage> {
     }
   }
 
-  Future<void> _showHistory() async {
-    final nextTab = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: Theme.of(context).colorScheme.surface,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      clipBehavior: Clip.antiAlias,
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Container(
-          padding: const EdgeInsets.fromLTRB(24, 12, 24, 28),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 38,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFD1D1D1),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<bool>(
-                    segments: const [
-                      ButtonSegment(value: false, label: Text('搜索记录')),
-                      ButtonSegment(value: true, label: Text('AI 对话')),
-                    ],
-                    selected: const {false},
-                    showSelectedIcon: false,
-                    onSelectionChanged: (_) =>
-                        Navigator.pop(sheetContext, 'ai'),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    const Text(
-                      '搜索记录',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const Spacer(),
-                    if (_history.isNotEmpty)
-                      TextButton(
-                        onPressed: () async {
-                          await _clearHistory();
-                          setSheetState(() {});
-                        },
-                        child: const Text('清空'),
-                      ),
-                  ],
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  value: _privateSearch,
-                  title: const Text(
-                    '隐私模式',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text('开启后新搜索和 AI 对话不写入记录'),
-                  onChanged: (value) async {
-                    await _setPrivateSearch(value);
-                    setSheetState(() {});
-                  },
-                ),
-                const Divider(height: 1),
-                const SizedBox(height: 6),
-                if (_history.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 34),
-                    child: Text(
-                      '还没有搜索记录',
-                      style: TextStyle(color: Color(0xFF858585)),
-                    ),
-                  )
-                else
-                  Flexible(
-                    child: ListView.separated(
-                      shrinkWrap: true,
-                      itemCount: _history.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1),
-                      itemBuilder: (_, index) {
-                        final keyword = _history[index];
-                        return ListTile(
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(
-                            Icons.history_rounded,
-                            color: Color(0xFF777777),
-                          ),
-                          title: Text(keyword),
-                          trailing: IconButton(
-                            tooltip: '删除这条记录',
-                            icon: const Icon(LucideIcons.x, size: 17),
-                            onPressed: () async {
-                              await _removeHistory(keyword);
-                              setSheetState(() {});
-                            },
-                          ),
-                          onTap: () {
-                            Navigator.pop(sheetContext);
-                            _useHistory(keyword);
-                          },
-                        );
-                      },
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    if (nextTab == 'ai' && mounted) await _showAiConversationHistory();
-  }
-
   Future<void> _openSettings() async {
     FocusScope.of(context).unfocus();
     await SystemChannels.textInput.invokeMethod<void>('TextInput.hide');
@@ -2476,10 +2599,8 @@ class _SearchHomePageState extends State<SearchHomePage> {
           activeProfileId: _activeProfileId,
           themeMode: widget.themeMode,
           displayMode: widget.displayMode,
-          installedOnly: _installedOnly,
           onThemeChanged: widget.onThemeChanged,
           onDisplayModeChanged: widget.onDisplayModeChanged,
-          onInstalledOnlyChanged: _setInstalledOnly,
         ),
       ),
     );
@@ -2536,264 +2657,360 @@ class _SearchHomePageState extends State<SearchHomePage> {
             children: [
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'KeyGo',
-                        style: TextStyle(
-                          color: colors.onSurface,
-                          fontSize: 24,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.9,
+                children: _aiMode
+                    ? [
+                        const Text(
+                          'AI 对话',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        _aiMode
-                            ? 'AI 搜索'
-                            : _keyword.isEmpty
-                            ? '专注于搜索'
-                            : '搜索 “$_keyword”',
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: colors.onSurfaceVariant,
-                          fontWeight: FontWeight.w500,
+                        const Spacer(),
+                        IconButton(
+                          tooltip: '新对话',
+                          onPressed: _newAiConversation,
+                          icon: const Icon(
+                            LucideIcons.messageCirclePlus,
+                            size: 21,
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      PopupMenuButton<String>(
-                        tooltip: '切换搜索配置',
-                        onSelected: _selectProfile,
-                        itemBuilder: (_) => _profiles
-                            .map(
-                              (profile) => PopupMenuItem(
-                                value: profile.id,
+                        IconButton(
+                          tooltip: '关闭 AI 对话',
+                          onPressed: _closeAiAnswer,
+                          icon: const Icon(LucideIcons.circleX, size: 20),
+                        ),
+                      ]
+                    : [
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'KeyGo',
+                              style: TextStyle(
+                                color: colors.onSurface,
+                                fontSize: 24,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.9,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              _keyword.isEmpty ? '专注于搜索' : '搜索 “$_keyword”',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PopupMenuButton<String>(
+                              tooltip: '切换平台配置',
+                              position: PopupMenuPosition.under,
+                              onSelected: _selectProfile,
+                              itemBuilder: (_) => _profiles
+                                  .map(
+                                    (profile) => PopupMenuItem(
+                                      value: profile.id,
+                                      child: Row(
+                                        children: [
+                                          if (profile.id == _activeProfileId)
+                                            const Padding(
+                                              padding: EdgeInsets.only(
+                                                right: 8,
+                                              ),
+                                              child: Icon(
+                                                LucideIcons.check,
+                                                size: 16,
+                                              ),
+                                            ),
+                                          Text(profile.name),
+                                        ],
+                                      ),
+                                    ),
+                                  )
+                                  .toList(),
+                              child: Container(
+                                height: 38,
+                                constraints: const BoxConstraints(maxWidth: 96),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.surfaceContainerHighest,
+                                  borderRadius: BorderRadius.circular(19),
+                                ),
                                 child: Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (profile.id == _activeProfileId)
-                                      const Padding(
-                                        padding: EdgeInsets.only(right: 8),
-                                        child: Icon(
-                                          LucideIcons.check,
-                                          size: 16,
+                                    Flexible(
+                                      child: Text(
+                                        _activeProfile.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
                                         ),
                                       ),
-                                    Text(profile.name),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    const Icon(
+                                      LucideIcons.chevronDown,
+                                      size: 14,
+                                    ),
                                   ],
                                 ),
                               ),
-                            )
-                            .toList(),
-                        child: Container(
-                          height: 38,
-                          constraints: const BoxConstraints(maxWidth: 96),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          decoration: BoxDecoration(
-                            color: colors.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(19),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  _activeProfile.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: colors.surfaceContainerHighest,
+                                shape: BoxShape.circle,
                               ),
-                              const SizedBox(width: 4),
-                              const Icon(LucideIcons.chevronDown, size: 14),
-                            ],
-                          ),
+                              child: IconButton(
+                                tooltip: '任务中心',
+                                onPressed: _openTaskCenter,
+                                icon: const Icon(
+                                  LucideIcons.listTodo,
+                                  size: 20,
+                                ),
+                                color: colors.onSurface,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              width: 38,
+                              height: 38,
+                              decoration: BoxDecoration(
+                                color: colors.surfaceContainerHighest,
+                                shape: BoxShape.circle,
+                              ),
+                              child: IconButton(
+                                tooltip: '设置',
+                                onPressed: _openSettings,
+                                icon: const Icon(
+                                  LucideIcons.settings,
+                                  size: 20,
+                                ),
+                                color: colors.onSurface,
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest,
-                          shape: BoxShape.circle,
-                        ),
-                        child: IconButton(
-                          tooltip: '任务中心',
-                          onPressed: _openTaskCenter,
-                          icon: const Icon(LucideIcons.listTodo, size: 20),
-                          color: colors.onSurface,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        width: 38,
-                        height: 38,
-                        decoration: BoxDecoration(
-                          color: colors.surfaceContainerHighest,
-                          shape: BoxShape.circle,
-                        ),
-                        child: IconButton(
-                          tooltip: '设置',
-                          onPressed: _openSettings,
-                          icon: const Icon(LucideIcons.settings, size: 20),
-                          color: colors.onSurface,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
               ),
               Expanded(
-                child: _aiMode
-                    ? _AiConversationPanel(
-                        messages: _activeAiConversation?.messages ?? const [],
-                        streamingAnswer: _aiAnswer,
-                        error: _aiError,
-                        isLoading: _aiLoading,
-                        connectivity: _aiConnectivity,
-                        searchSteps: _searchAgentSteps,
-                        citations: _aiCitations,
-                        evidenceStrength: _evidenceStrength,
-                        onCopy: (answer) =>
-                            Clipboard.setData(ClipboardData(text: answer)),
-                        onOpenLink: _openAiUrl,
-                        onNewConversation: _newAiConversation,
-                        onClose: _closeAiAnswer,
-                        onStop: _stopAiRequest,
-                      )
-                    : _keyword.isEmpty
-                    ? const _EmptyState()
-                    : _PlatformGrid(
-                        keyword: _keyword,
-                        platforms: _platforms,
-                        displayMode: widget.displayMode,
-                        onSelected: _open,
-                        onAiSelected: _aiSettings.enabled
-                            ? _startAiSearch
-                            : null,
-                      ),
-              ),
-              Container(
-                height: 56,
-                padding: const EdgeInsets.only(right: 6),
-                decoration: BoxDecoration(
-                  color: colors.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: colors.outlineVariant),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x12000000),
-                      blurRadius: 18,
-                      offset: Offset(0, 6),
-                    ),
-                  ],
-                ),
-                child: Row(
+                child: Stack(
                   children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _controller,
-                        focusNode: _focusNode,
-                        autofocus: true,
-                        maxLines: 1,
-                        cursorHeight: 22,
-                        cursorWidth: 1.5,
-                        textInputAction: TextInputAction.search,
-                        onSubmitted: (_) {
-                          if (_aiMode) _runAiSearch();
-                        },
-                        style: TextStyle(
-                          color: colors.onSurface,
-                          fontSize: 19,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        decoration: InputDecoration(
-                          hintText: _aiMode ? '向 AI 提问' : '搜索关键词',
-                          border: InputBorder.none,
-                          enabledBorder: InputBorder.none,
-                          focusedBorder: InputBorder.none,
-                          isDense: true,
-                          contentPadding: const EdgeInsets.symmetric(
-                            vertical: 15,
-                          ),
-                          prefixIcon: Icon(
-                            LucideIcons.search,
-                            size: 19,
-                            color: colors.onSurfaceVariant,
-                          ),
-                          prefixIconConstraints: const BoxConstraints(
-                            minWidth: 48,
-                            minHeight: 40,
-                          ),
-                        ),
-                      ),
+                    Positioned.fill(
+                      child: _aiMode
+                          ? _AiConversationPanel(
+                              messages:
+                                  _activeAiConversation?.messages ?? const [],
+                              streamingAnswer: _aiAnswer,
+                              error: _aiError,
+                              isLoading: _aiLoading,
+                              connectivity: _aiConnectivity,
+                              searchSteps: _searchAgentSteps,
+                              citations: _aiCitations,
+                              evidenceStrength: _evidenceStrength,
+                              onCopy: (answer) => Clipboard.setData(
+                                ClipboardData(text: answer),
+                              ),
+                              onOpenLink: _openAiUrl,
+                              onNewConversation: _newAiConversation,
+                              onClose: _closeAiAnswer,
+                            )
+                          : _keyword.isEmpty
+                          ? const _EmptyState()
+                          : _PlatformGrid(
+                              keyword: _keyword,
+                              platforms: _platforms,
+                              displayMode: widget.displayMode,
+                              onSelected: _open,
+                              onAiSelected: _aiSettings.enabled
+                                  ? _startAiSearch
+                                  : null,
+                            ),
                     ),
-                    const SizedBox(width: 6),
-                    Builder(
-                      builder: (context) {
-                        final showAiSend = _aiMode && _keyword.isNotEmpty;
-                        final showHistory = _keyword.isEmpty;
-                        if (showHistory) {
-                          return SizedBox(
-                            width: 42,
-                            height: 42,
-                            child: IconButton(
-                              tooltip: '历史记录',
-                              onPressed: _aiMode
-                                  ? _showAiConversationHistory
-                                  : _showHistory,
-                              icon: Icon(
-                                LucideIcons.history,
-                                size: 19,
-                                color: colors.onSurfaceVariant,
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: _HomeGlassSearchBar(
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: _controller,
+                                focusNode: _focusNode,
+                                autofocus: true,
+                                minLines: _aiMode ? 1 : 1,
+                                maxLines: _aiMode ? 4 : 1,
+                                cursorHeight: 22,
+                                cursorWidth: 1.5,
+                                textInputAction: TextInputAction.search,
+                                onSubmitted: (_) {
+                                  if (_aiMode) _runAiSearch();
+                                },
+                                style: TextStyle(
+                                  color: colors.onSurface,
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                                decoration: InputDecoration(
+                                  hintText: _aiMode ? '向 AI 提问' : '搜索关键词',
+                                  border: InputBorder.none,
+                                  enabledBorder: InputBorder.none,
+                                  focusedBorder: InputBorder.none,
+                                  isDense: true,
+                                  contentPadding: EdgeInsets.fromLTRB(
+                                    _aiMode ? 20 : 0,
+                                    _aiMode ? 11 : 15,
+                                    0,
+                                    _aiMode ? 11 : 15,
+                                  ),
+                                  prefixIcon: _aiMode
+                                      ? null
+                                      : Icon(
+                                          LucideIcons.search,
+                                          size: 19,
+                                          color: colors.onSurfaceVariant,
+                                        ),
+                                  prefixIconConstraints: _aiMode
+                                      ? null
+                                      : const BoxConstraints(
+                                          minWidth: 48,
+                                          minHeight: 40,
+                                        ),
+                                ),
                               ),
                             ),
-                          );
-                        }
-                        return Container(
-                          width: showAiSend ? 36 : 42,
-                          height: showAiSend ? 36 : 42,
-                          decoration: BoxDecoration(
-                            color: showAiSend
-                                ? const Color(0xFF2563EB)
-                                : colors.surfaceContainerHighest,
-                            shape: BoxShape.circle,
-                          ),
-                          child: IconButton(
-                            tooltip: showAiSend
-                                ? (_aiLoading ? '正在生成，点击停止' : '发送问题')
-                                : '清空',
-                            onPressed: showAiSend
-                                ? (_aiLoading ? _stopAiRequest : _runAiSearch)
-                                : _controller.clear,
-                            icon: Icon(
-                              showAiSend
-                                  ? (_aiLoading
-                                        ? LucideIcons.square
-                                        : LucideIcons.arrowUp)
-                                  : LucideIcons.x,
-                              size: showAiSend ? 17 : null,
-                              color: showAiSend
-                                  ? Colors.white
-                                  : colors.onSurface,
+                            const SizedBox(width: 6),
+                            Builder(
+                              builder: (context) {
+                                final showAiSend =
+                                    _aiMode && _keyword.isNotEmpty;
+                                final showHistory = _keyword.isEmpty;
+                                if (_aiMode && _aiLoading) {
+                                  return SizedBox(
+                                    width: 42,
+                                    height: 42,
+                                    child: IconButton(
+                                      tooltip: '停止生成',
+                                      onPressed: _stopAiRequest,
+                                      icon: Icon(
+                                        LucideIcons.square,
+                                        size: 17,
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  );
+                                }
+                                if (showHistory) {
+                                  return SizedBox(
+                                    width: 42,
+                                    height: 42,
+                                    child: IconButton(
+                                      tooltip: '历史记录',
+                                      onPressed: _aiMode
+                                          ? _showAiConversationHistory
+                                          : _showHistory,
+                                      icon: Icon(
+                                        LucideIcons.history,
+                                        size: 19,
+                                        color: colors.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  );
+                                }
+                                return Container(
+                                  width: showAiSend ? 36 : 42,
+                                  height: showAiSend ? 36 : 42,
+                                  decoration: BoxDecoration(
+                                    color: showAiSend
+                                        ? const Color(0xFF2563EB)
+                                        : colors.surfaceContainerHighest,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: IconButton(
+                                    tooltip: showAiSend ? '发送问题' : '清空',
+                                    onPressed: showAiSend
+                                        ? _runAiSearch
+                                        : _controller.clear,
+                                    icon: Icon(
+                                      showAiSend
+                                          ? LucideIcons.arrowUp
+                                          : LucideIcons.x,
+                                      size: showAiSend ? 17 : null,
+                                      color: showAiSend
+                                          ? Colors.white
+                                          : colors.onSurface,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
-                          ),
-                        );
-                      },
+                          ],
+                        ),
+                      ),
                     ),
                   ],
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeGlassSearchBar extends StatelessWidget {
+  const _HomeGlassSearchBar({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(22),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x18000000),
+            blurRadius: 22,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(22),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: (isDark ? Colors.black : Colors.white).withValues(
+                alpha: isDark ? .58 : .66,
+              ),
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: isDark ? .18 : .88),
+              ),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: child,
+            ),
           ),
         ),
       ),
@@ -2808,31 +3025,26 @@ class SettingsPage extends StatefulWidget {
     required this.activeProfileId,
     required this.themeMode,
     required this.displayMode,
-    required this.installedOnly,
     required this.onThemeChanged,
     required this.onDisplayModeChanged,
-    required this.onInstalledOnlyChanged,
   });
   final List<SearchProfile> profiles;
   final String activeProfileId;
   final ThemeMode themeMode;
   final PlatformDisplayMode displayMode;
-  final bool installedOnly;
   final ValueChanged<ThemeMode> onThemeChanged;
   final ValueChanged<PlatformDisplayMode> onDisplayModeChanged;
-  final ValueChanged<bool> onInstalledOnlyChanged;
   @override
   State<SettingsPage> createState() => _SettingsPageState();
 }
 
 class _SettingsPageState extends State<SettingsPage> {
   static const _channel = MethodChannel('aggregate_search/app_launcher');
-  static final _conversationStore = AiConversationStore();
+  final _conversationStore = AiConversationStore();
   late List<SearchProfile> _profiles = [...widget.profiles];
   late String _activeProfileId = widget.activeProfileId;
   late ThemeMode _selectedTheme = widget.themeMode;
   late PlatformDisplayMode _selectedDisplayMode = widget.displayMode;
-  late bool _installedOnly = widget.installedOnly;
   String? _versionName;
 
   @override
@@ -2840,6 +3052,12 @@ class _SettingsPageState extends State<SettingsPage> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) => _hideKeyboard());
     _loadVersion();
+  }
+
+  @override
+  void dispose() {
+    unawaited(_conversationStore.close());
+    super.dispose();
   }
 
   Future<void> _loadVersion() async {
@@ -2890,6 +3108,15 @@ class _SettingsPageState extends State<SettingsPage> {
     await _hideKeyboard();
   }
 
+  Future<void> _openAbout() async {
+    await _hideKeyboard();
+    if (!mounted) return;
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute(builder: (_) => const AboutKeyGoPage()));
+    await _hideKeyboard();
+  }
+
   Future<void> _selectDisplayMode() async {
     final selected = await showModalBottomSheet<PlatformDisplayMode>(
       context: context,
@@ -2900,6 +3127,49 @@ class _SettingsPageState extends State<SettingsPage> {
       setState(() => _selectedDisplayMode = selected);
       widget.onDisplayModeChanged(selected);
     }
+  }
+
+  Future<void> _showBackupActions() async {
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('备份'),
+        contentPadding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const CircleAvatar(
+                child: Icon(LucideIcons.share, size: 19),
+              ),
+              title: const Text(
+                '导出备份',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text('分享 JSON 文件'),
+              trailing: const Icon(LucideIcons.chevronRight, size: 18),
+              onTap: () => Navigator.pop(dialogContext, 'export'),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const CircleAvatar(
+                child: Icon(LucideIcons.fileInput, size: 19),
+              ),
+              title: const Text(
+                '导入备份',
+                style: TextStyle(fontWeight: FontWeight.w700),
+              ),
+              subtitle: const Text('恢复 JSON 文件'),
+              trailing: const Icon(LucideIcons.chevronRight, size: 18),
+              onTap: () => Navigator.pop(dialogContext, 'import'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted) return;
+    if (action == 'export') await _exportBackup();
+    if (action == 'import') await _importBackup();
   }
 
   Future<void> _exportBackup() async {
@@ -2959,7 +3229,7 @@ class _SettingsPageState extends State<SettingsPage> {
     await file.writeAsString(backup, flush: true);
     await SharePlus.instance.share(
       ShareParams(
-        subject: 'KeyGo 搜索配置备份',
+        subject: 'KeyGo 备份',
         text: 'KeyGo 配置备份（不包含 API Key）',
         files: [XFile(file.path, mimeType: 'application/json')],
       ),
@@ -2976,7 +3246,7 @@ class _SettingsPageState extends State<SettingsPage> {
         context: context,
         builder: (context) => AlertDialog(
           title: const Text('导入方式'),
-          content: Text('备份中包含 ${incoming.profiles.length} 套搜索配置。'),
+          content: Text('备份中包含 ${incoming.profiles.length} 套平台配置。'),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context),
@@ -3124,7 +3394,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ),
           ),
-          const SizedBox(height: 25),
+          const SizedBox(height: 14),
           const Text(
             '搜索',
             style: TextStyle(
@@ -3148,8 +3418,8 @@ class _SettingsPageState extends State<SettingsPage> {
                   child: Divider(height: 1, color: Color(0xFFF0F0F0)),
                 ),
                 _SettingsRow(
-                  icon: LucideIcons.listFilter,
-                  title: '搜索配置',
+                  icon: LucideIcons.boxes,
+                  title: '平台配置',
                   subtitle:
                       '${_profiles.length} 套 · ${_profiles.firstWhere((item) => item.id == _activeProfileId).name}',
                   onTap: _openSearchConfig,
@@ -3158,38 +3428,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   padding: EdgeInsets.only(left: 68, right: 18),
                   child: Divider(height: 1, color: Color(0xFFF0F0F0)),
                 ),
-                SwitchListTile(
-                  contentPadding: const EdgeInsets.only(left: 20, right: 12),
-                  secondary: const CircleAvatar(
-                    child: Icon(LucideIcons.smartphone, size: 19),
-                  ),
-                  value: _installedOnly,
-                  title: const Text(
-                    '仅显示已安装平台',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text('首页隐藏当前手机中未安装的 App'),
-                  onChanged: (value) {
-                    setState(() => _installedOnly = value);
-                    widget.onInstalledOnlyChanged(value);
-                  },
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 25),
-          const Text(
-            'AI',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: Color(0xFF8A8A8F),
-            ),
-          ),
-          const SizedBox(height: 8),
-          _SettingsCard(
-            child: Column(
-              children: [
                 _SettingsRow(
                   icon: LucideIcons.sparkles,
                   title: 'AI 搜索',
@@ -3199,7 +3437,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          const SizedBox(height: 25),
+          const SizedBox(height: 14),
           const Text(
             '数据',
             style: TextStyle(
@@ -3210,28 +3448,14 @@ class _SettingsPageState extends State<SettingsPage> {
           ),
           const SizedBox(height: 8),
           _SettingsCard(
-            child: Column(
-              children: [
-                _SettingsRow(
-                  icon: LucideIcons.copy,
-                  title: '导出并分享备份',
-                  subtitle: 'JSON 文件 · 可选分享到文件管理器',
-                  onTap: _exportBackup,
-                ),
-                const Padding(
-                  padding: EdgeInsets.only(left: 68, right: 18),
-                  child: Divider(height: 1, color: Color(0xFFF0F0F0)),
-                ),
-                _SettingsRow(
-                  icon: LucideIcons.clipboardPaste,
-                  title: '从文件导入备份',
-                  subtitle: '支持覆盖或合并搜索配置',
-                  onTap: _importBackup,
-                ),
-              ],
+            child: _SettingsRow(
+              icon: LucideIcons.archiveRestore,
+              title: '备份',
+              subtitle: '导出、恢复或合并 KeyGo 数据',
+              onTap: _showBackupActions,
             ),
           ),
-          const SizedBox(height: 25),
+          const SizedBox(height: 14),
           const Text(
             '其他',
             style: TextStyle(
@@ -3247,8 +3471,8 @@ class _SettingsPageState extends State<SettingsPage> {
                 _SettingsRow(
                   icon: LucideIcons.info,
                   title: '关于 KeyGo',
-                  subtitle: '查看 GitHub 项目主页',
-                  onTap: () => _openExternal('https://github.com/ecouus/KeyGo'),
+                  subtitle: '版本信息与检查更新',
+                  onTap: _openAbout,
                 ),
                 const Padding(
                   padding: EdgeInsets.only(left: 68, right: 18),
@@ -3265,7 +3489,7 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           ),
-          const SizedBox(height: 28),
+          const SizedBox(height: 18),
           if (_versionName case final version?)
             Center(
               child: Text(
@@ -3298,8 +3522,44 @@ class SearchConfigurationPage extends StatefulWidget {
 }
 
 class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
+  static const _reorderHintSeenKey = 'platform_reorder_hint_seen';
   late final List<SearchProfile> _profiles = [...widget.profiles];
   late String _activeProfileId = widget.activeProfileId;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _showReorderHint());
+  }
+
+  Future<void> _showReorderHint() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (prefs.getBool(_reorderHintSeenKey) == true || !mounted) return;
+    await prefs.setBool(_reorderHintSeenKey, true);
+    if (!mounted) return;
+    final colors = Theme.of(context).colorScheme;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        duration: const Duration(seconds: 3),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        backgroundColor: colors.surface,
+        elevation: 8,
+        content: Row(
+          children: [
+            Icon(LucideIcons.hand, size: 17, color: colors.onSurfaceVariant),
+            const SizedBox(width: 8),
+            Text(
+              '长按平台可调整顺序',
+              style: TextStyle(color: colors.onSurface, fontSize: 13),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   SearchProfile get _activeProfile => _profiles.firstWhere(
     (profile) => profile.id == _activeProfileId,
@@ -3324,7 +3584,7 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
         builder: (context, controllers) {
           final controller = controllers.single;
           return AlertDialog(
-            title: Text(initial.isEmpty ? '新增搜索配置' : '重命名搜索配置'),
+            title: Text(initial.isEmpty ? '新增平台配置' : '重命名平台配置'),
             content: TextField(
               controller: controller,
               autofocus: true,
@@ -3380,7 +3640,7 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
     if (_profiles.length == 1) {
       ScaffoldMessenger.of(
         context,
-      ).showSnackBar(const SnackBar(content: Text('至少需要保留一套搜索配置')));
+      ).showSnackBar(const SnackBar(content: Text('至少需要保留一套平台配置')));
       return;
     }
     final confirmed = await showDialog<bool>(
@@ -3505,10 +3765,11 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
       backgroundColor: Theme.of(context).colorScheme.surface,
       surfaceTintColor: Colors.transparent,
       leading: BackButton(onPressed: _finish),
-      title: const Text('搜索配置', style: TextStyle(fontWeight: FontWeight.w800)),
+      title: const Text('平台配置', style: TextStyle(fontWeight: FontWeight.w800)),
       actions: [
         PopupMenuButton<String>(
           tooltip: '配置操作',
+          position: PopupMenuPosition.under,
           onSelected: (value) {
             if (value == 'rename') _renameProfile();
             if (value == 'delete') _deleteProfile();
@@ -3614,32 +3875,32 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
             ),
             itemBuilder: (context, index) {
               final platform = _platforms[index];
-              return RepaintBoundary(
-                key: ValueKey(
-                  '$_activeProfileId-${platform.packageName}-$index',
-                ),
-                child: Card(
-                  elevation: 0,
-                  color: Theme.of(context).colorScheme.surface,
-                  surfaceTintColor: Colors.transparent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(18),
-                    side: BorderSide(
-                      color: Theme.of(context).colorScheme.outlineVariant,
-                    ),
-                  ),
-                  child: _PlatformTile(
-                    platform: platform,
-                    reorderIndex: index,
-                    onEnabledChanged: (isEnabled) => setState(
-                      () => _platforms[index] = platform.copyWith(
-                        isEnabled: isEnabled,
+              return ReorderableDelayedDragStartListener(
+                key: ValueKey('$_activeProfileId-${platform.stableId}'),
+                index: index,
+                child: RepaintBoundary(
+                  child: Card(
+                    elevation: 0,
+                    color: Theme.of(context).colorScheme.surface,
+                    surfaceTintColor: Colors.transparent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: BorderSide(
+                        color: Theme.of(context).colorScheme.outlineVariant,
                       ),
                     ),
-                    editAction: () =>
-                        _addOrEdit(platform: platform, index: index),
-                    deleteAction: () =>
-                        setState(() => _platforms.removeAt(index)),
+                    child: _PlatformTile(
+                      platform: platform,
+                      onEnabledChanged: (isEnabled) => setState(
+                        () => _platforms[index] = platform.copyWith(
+                          isEnabled: isEnabled,
+                        ),
+                      ),
+                      editAction: () =>
+                          _addOrEdit(platform: platform, index: index),
+                      deleteAction: () =>
+                          setState(() => _platforms.removeAt(index)),
+                    ),
                   ),
                 ),
               );
@@ -3666,7 +3927,7 @@ class _ThemeChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Expanded(
     child: InkWell(
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(16),
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 160),
@@ -3711,10 +3972,12 @@ class _SettingsCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Material(
-    color: Theme.of(context).colorScheme.surface,
+    color: Theme.of(context).brightness == Brightness.light
+        ? Colors.white
+        : Theme.of(context).colorScheme.surface,
     clipBehavior: Clip.antiAlias,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(12),
       side: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
     ),
     child: child,
@@ -4720,13 +4983,11 @@ class _PlatformTile extends StatelessWidget {
     required this.platform,
     this.deleteAction,
     this.editAction,
-    this.reorderIndex,
     this.onEnabledChanged,
   });
   final SearchPlatform platform;
   final VoidCallback? deleteAction;
   final VoidCallback? editAction;
-  final int? reorderIndex;
   final ValueChanged<bool>? onEnabledChanged;
   @override
   Widget build(BuildContext context) => ListTile(
@@ -4758,20 +5019,9 @@ class _PlatformTile extends StatelessWidget {
                     ),
                   ),
                 ),
-              if (reorderIndex != null)
-                ReorderableDragStartListener(
-                  index: reorderIndex!,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 3),
-                    child: Icon(
-                      LucideIcons.gripVertical,
-                      size: 20,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
               PopupMenuButton<String>(
                 tooltip: '更多操作',
+                position: PopupMenuPosition.under,
                 onSelected: (value) {
                   if (value == 'edit') editAction?.call();
                   if (value == 'delete') deleteAction?.call();
@@ -5094,6 +5344,7 @@ class _AiTaskCenterPageState extends State<AiTaskCenterPage> {
                             ? null
                             : PopupMenuButton<String>(
                                 tooltip: '快速选择模型',
+                                position: PopupMenuPosition.under,
                                 onSelected: (value) => model.text = value,
                                 itemBuilder: (context) => _availableModels
                                     .map(
@@ -5136,79 +5387,43 @@ class _AiTaskCenterPageState extends State<AiTaskCenterPage> {
                       ),
                     ),
                     const SizedBox(height: 16),
-                    DropdownButtonFormField<AiSearchDepth>(
-                      initialValue: searchDepth,
-                      decoration: const InputDecoration(labelText: '搜索深度'),
+                    _AnchoredDropdownField<AiSearchDepth>(
+                      label: '搜索深度',
+                      value: searchDepth,
                       items: const [
-                        DropdownMenuItem(
-                          value: AiSearchDepth.quick,
-                          child: Text('快速搜索'),
-                        ),
-                        DropdownMenuItem(
-                          value: AiSearchDepth.standard,
-                          child: Text('标准研究'),
-                        ),
-                        DropdownMenuItem(
-                          value: AiSearchDepth.deep,
-                          child: Text('深度研究'),
-                        ),
+                        (value: AiSearchDepth.quick, label: '快速搜索'),
+                        (value: AiSearchDepth.standard, label: '标准研究'),
+                        (value: AiSearchDepth.deep, label: '深度研究'),
                       ],
-                      onChanged: (value) =>
-                          setDialogState(() => searchDepth = value!),
+                      onSelected: (value) =>
+                          setDialogState(() => searchDepth = value),
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<AiTimeRange>(
-                      initialValue: timeRange,
-                      decoration: const InputDecoration(labelText: '时间范围'),
+                    _AnchoredDropdownField<AiTimeRange>(
+                      label: '时间范围',
+                      value: timeRange,
                       items: const [
-                        DropdownMenuItem(
-                          value: AiTimeRange.any,
-                          child: Text('不限时间'),
-                        ),
-                        DropdownMenuItem(
-                          value: AiTimeRange.last24Hours,
-                          child: Text('过去 24 小时'),
-                        ),
-                        DropdownMenuItem(
-                          value: AiTimeRange.last7Days,
-                          child: Text('过去 7 天'),
-                        ),
-                        DropdownMenuItem(
-                          value: AiTimeRange.last30Days,
-                          child: Text('过去 30 天'),
-                        ),
+                        (value: AiTimeRange.any, label: '不限时间'),
+                        (value: AiTimeRange.last24Hours, label: '过去 24 小时'),
+                        (value: AiTimeRange.last7Days, label: '过去 7 天'),
+                        (value: AiTimeRange.last30Days, label: '过去 30 天'),
                       ],
-                      onChanged: (value) =>
-                          setDialogState(() => timeRange = value!),
+                      onSelected: (value) =>
+                          setDialogState(() => timeRange = value),
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<AiOutputFormat>(
-                      initialValue: outputFormat,
-                      decoration: const InputDecoration(labelText: '输出格式'),
+                    _AnchoredDropdownField<AiOutputFormat>(
+                      label: '输出格式',
+                      value: outputFormat,
                       items: const [
-                        DropdownMenuItem(
-                          value: AiOutputFormat.answer,
-                          child: Text('直接回答'),
-                        ),
-                        DropdownMenuItem(
-                          value: AiOutputFormat.briefing,
-                          child: Text('信息简报'),
-                        ),
-                        DropdownMenuItem(
-                          value: AiOutputFormat.comparison,
-                          child: Text('对比表'),
-                        ),
-                        DropdownMenuItem(
-                          value: AiOutputFormat.timeline,
-                          child: Text('时间线'),
-                        ),
-                        DropdownMenuItem(
-                          value: AiOutputFormat.researchReport,
-                          child: Text('研究报告'),
-                        ),
+                        (value: AiOutputFormat.answer, label: '直接回答'),
+                        (value: AiOutputFormat.briefing, label: '信息简报'),
+                        (value: AiOutputFormat.comparison, label: '对比表'),
+                        (value: AiOutputFormat.timeline, label: '时间线'),
+                        (value: AiOutputFormat.researchReport, label: '研究报告'),
                       ],
-                      onChanged: (value) =>
-                          setDialogState(() => outputFormat = value!),
+                      onSelected: (value) =>
+                          setDialogState(() => outputFormat = value),
                     ),
                     const SizedBox(height: 8),
                     Row(
@@ -5440,6 +5655,8 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   int _firstTokenTestsTotal = 0;
   int _firstTokenTestSession = 0;
   Timer? _autoSaveTimer;
+  Timer? _modelFetchNoticeTimer;
+  String? _modelFetchNotice;
   Future<void> _saveChain = Future.value();
 
   @override
@@ -5455,6 +5672,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
   Future<void> _load() async {
     final (settings, key) = await AiSettingsStore.load();
     final sources = await _automationStore.loadInformationSources();
+    final models = await AiSettingsStore.loadAvailableModels();
     if (!mounted) return;
     setState(() {
       _settings = settings;
@@ -5463,6 +5681,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
       _model.text = settings.model;
       _prompt.text = settings.systemPrompt;
       _informationSources = sources;
+      _availableModels = models;
       _loading = false;
     });
   }
@@ -5564,10 +5783,16 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         _key.text.trim(),
       );
       if (!mounted) return false;
-      setState(() => _availableModels = models);
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('已获取 ${models.length} 个模型')));
+      await AiSettingsStore.saveAvailableModels(models);
+      if (!mounted) return false;
+      _modelFetchNoticeTimer?.cancel();
+      setState(() {
+        _availableModels = models;
+        _modelFetchNotice = '已获取 ${models.length} 个模型';
+      });
+      _modelFetchNoticeTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _modelFetchNotice = null);
+      });
       return models.isNotEmpty;
     } catch (error) {
       if (mounted) {
@@ -5675,6 +5900,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
 
   @override
   void dispose() {
+    _modelFetchNoticeTimer?.cancel();
     _abortFirstTokenSpeedTests();
     _autoSaveTimer?.cancel();
     _url.removeListener(_scheduleAutoSave);
@@ -5762,28 +5988,23 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                         ),
                       ),
                       const SizedBox(height: 14),
-                      DropdownButtonFormField<AiConnectivityMode>(
-                        initialValue: _settings.connectivityMode,
-                        decoration: const InputDecoration(labelText: '联网策略'),
+                      _AnchoredDropdownField<AiConnectivityMode>(
+                        label: '联网策略',
+                        value: _settings.connectivityMode,
+                        enabled: !_testingFirstTokenSpeeds,
                         items: const [
-                          DropdownMenuItem(
+                          (
                             value: AiConnectivityMode.webRequired,
-                            child: Text('必须联网（不支持则报错）'),
+                            label: '必须联网（不支持则报错）',
                           ),
-                          DropdownMenuItem(
+                          (
                             value: AiConnectivityMode.webPreferred,
-                            child: Text('联网优先（明确不支持时降级）'),
+                            label: '联网优先（明确不支持时降级）',
                           ),
                         ],
-                        onChanged: _testingFirstTokenSpeeds
-                            ? null
-                            : (value) {
-                                if (value != null) {
-                                  _updateSettings(
-                                    _settings.copyWith(connectivityMode: value),
-                                  );
-                                }
-                              },
+                        onSelected: (value) => _updateSettings(
+                          _settings.copyWith(connectivityMode: value),
+                        ),
                       ),
                       const SizedBox(height: 14),
                       _AiField(
@@ -5817,10 +6038,13 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                         label: '模型名称',
                         hint: '例如：gpt-4.1-mini',
                         enabled: !_testingFirstTokenSpeeds,
+                        inlineTrailing: true,
                         trailing: _availableModels.isEmpty
                             ? null
                             : PopupMenuButton<String>(
                                 tooltip: '从已获取模型中选择',
+                                position: PopupMenuPosition.under,
+                                padding: EdgeInsets.zero,
                                 constraints: const BoxConstraints(
                                   maxHeight: 360,
                                   minWidth: 240,
@@ -5840,28 +6064,83 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                                       ),
                                     )
                                     .toList(),
-                                icon: const Icon(
-                                  LucideIcons.chevronDown,
-                                  size: 18,
+                                child: Container(
+                                  height: 25,
+                                  margin: const EdgeInsets.only(right: 4),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.surfaceContainerHighest,
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.outlineVariant,
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        '选择模型',
+                                        style: const TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 4),
+                                      const Icon(
+                                        LucideIcons.chevronDown,
+                                        size: 14,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                       ),
                       const SizedBox(height: 4),
                       Row(
                         children: [
-                          TextButton(
-                            onPressed: _testingFirstTokenSpeeds
-                                ? null
-                                : _loadModels,
-                            child: const Text('获取可用模型'),
+                          Expanded(
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(44),
+                                side: BorderSide(
+                                  color: Theme.of(context).colorScheme.onSurface
+                                      .withValues(alpha: .28),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              onPressed: _testingFirstTokenSpeeds
+                                  ? null
+                                  : _loadModels,
+                              child: const Text('获取可用模型'),
+                            ),
                           ),
-                          const Spacer(),
-                          TextButton(
-                            onPressed: _testingFirstTokenSpeeds
-                                ? _cancelFirstTokenSpeedTests
-                                : () => _setFirstTokenSpeedTesting(true),
-                            child: Text(
-                              _testingFirstTokenSpeeds ? '取消测试' : '测试连接',
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(
+                                minimumSize: const Size.fromHeight(44),
+                                side: BorderSide(
+                                  color: Theme.of(context).colorScheme.onSurface
+                                      .withValues(alpha: .28),
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              onPressed: _testingFirstTokenSpeeds
+                                  ? _cancelFirstTokenSpeedTests
+                                  : () => _setFirstTokenSpeedTesting(true),
+                              child: Text(
+                                _testingFirstTokenSpeeds ? '取消测试' : '测试连接',
+                              ),
                             ),
                           ),
                         ],
@@ -5939,6 +6218,45 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                   ),
                 ),
               ),
+              AnimatedSize(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                child: _modelFetchNotice == null
+                    ? const SizedBox.shrink()
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 9,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Theme.of(
+                              context,
+                            ).colorScheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                LucideIcons.check,
+                                size: 16,
+                                color: Color(0xFF16A34A),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                _modelFetchNotice!,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+              ),
               const SizedBox(height: 25),
               const Text(
                 '系统提示词',
@@ -5954,8 +6272,9 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                   padding: const EdgeInsets.all(14),
                   child: TextField(
                     controller: _prompt,
-                    maxLines: 9,
-                    minLines: 6,
+                    maxLines: 4,
+                    minLines: 3,
+                    style: const TextStyle(fontSize: 13, height: 1.35),
                     decoration: const InputDecoration(
                       border: InputBorder.none,
                       isDense: true,
@@ -6036,6 +6355,7 @@ class _AiField extends StatelessWidget {
     this.trailing,
     this.keyboardType,
     this.enabled = true,
+    this.inlineTrailing = false,
   });
   final TextEditingController controller;
   final String label;
@@ -6044,6 +6364,7 @@ class _AiField extends StatelessWidget {
   final Widget? trailing;
   final TextInputType? keyboardType;
   final bool enabled;
+  final bool inlineTrailing;
 
   @override
   Widget build(BuildContext context) => TextField(
@@ -6054,9 +6375,62 @@ class _AiField extends StatelessWidget {
     decoration: InputDecoration(
       labelText: label,
       hintText: hint,
-      suffixIcon: trailing,
+      suffix: inlineTrailing ? trailing : null,
+      suffixIcon: inlineTrailing ? null : trailing,
     ),
   );
+}
+
+class _AnchoredDropdownField<T> extends StatelessWidget {
+  const _AnchoredDropdownField({
+    required this.label,
+    required this.value,
+    required this.items,
+    required this.onSelected,
+    this.enabled = true,
+  });
+
+  final String label;
+  final T value;
+  final List<({T value, String label})> items;
+  final ValueChanged<T> onSelected;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    final selectedLabel = items.firstWhere((item) => item.value == value).label;
+    final colors = Theme.of(context).colorScheme;
+    return PopupMenuButton<T>(
+      tooltip: label,
+      enabled: enabled,
+      padding: EdgeInsets.zero,
+      position: PopupMenuPosition.under,
+      onSelected: onSelected,
+      itemBuilder: (context) => items
+          .map(
+            (item) =>
+                PopupMenuItem<T>(value: item.value, child: Text(item.label)),
+          )
+          .toList(),
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          enabled: enabled,
+          suffixIcon: Icon(
+            LucideIcons.chevronDown,
+            size: 18,
+            color: enabled ? colors.onSurfaceVariant : colors.outline,
+          ),
+        ),
+        child: Text(
+          selectedLabel,
+          style: TextStyle(
+            color: enabled ? colors.onSurface : colors.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _AiConversationPanel extends StatefulWidget {
@@ -6073,7 +6447,6 @@ class _AiConversationPanel extends StatefulWidget {
     required this.onOpenLink,
     required this.onNewConversation,
     required this.onClose,
-    required this.onStop,
   });
   final List<AiChatMessage> messages;
   final String streamingAnswer;
@@ -6087,7 +6460,6 @@ class _AiConversationPanel extends StatefulWidget {
   final ValueChanged<String> onOpenLink;
   final VoidCallback onNewConversation;
   final VoidCallback onClose;
-  final VoidCallback onStop;
 
   @override
   State<_AiConversationPanel> createState() => _AiConversationPanelState();
@@ -6171,35 +6543,6 @@ class _AiConversationPanelState extends State<_AiConversationPanel> {
     final isEmpty = widget.messages.isEmpty && !showLiveAnswer;
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 8),
-          child: Row(
-            children: [
-              const Text(
-                'AI 对话',
-                style: TextStyle(fontWeight: FontWeight.w800),
-              ),
-              const Spacer(),
-              IconButton(
-                tooltip: '新对话',
-                onPressed: widget.onNewConversation,
-                icon: const Icon(LucideIcons.plus, size: 19),
-              ),
-              if (widget.isLoading)
-                IconButton(
-                  tooltip: '停止生成',
-                  onPressed: widget.onStop,
-                  icon: const Icon(LucideIcons.square, size: 17),
-                ),
-              IconButton(
-                tooltip: '关闭 AI 对话',
-                onPressed: widget.onClose,
-                icon: const Icon(LucideIcons.x, size: 18),
-              ),
-            ],
-          ),
-        ),
-        const Divider(height: 1),
         Expanded(
           child: isEmpty
               ? Center(
@@ -6214,7 +6557,7 @@ class _AiConversationPanelState extends State<_AiConversationPanel> {
                   onNotification: _handleScrollNotification,
                   child: ListView.builder(
                     controller: _scrollController,
-                    padding: const EdgeInsets.fromLTRB(0, 18, 0, 20),
+                    padding: const EdgeInsets.fromLTRB(0, 18, 0, 152),
                     itemCount:
                         widget.messages.length + (showLiveAnswer ? 1 : 0),
                     itemBuilder: (context, index) {
@@ -6328,88 +6671,96 @@ class _AiAssistantCard extends StatelessWidget {
         message.connectivity == AiAnswerConnectivity.notWebSearched.name
         ? '本次未联网 · 请核对时效性信息'
         : '已联网搜索 · 来源由接口返回';
-    return _SettingsCard(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(LucideIcons.sparkles, size: 17),
-                const SizedBox(width: 7),
-                const Text('AI', style: TextStyle(fontWeight: FontWeight.w800)),
-                if (!isLoading) ...[
-                  const SizedBox(width: 10),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (searchSteps.isNotEmpty) ...[
+            SearchAgentProgressTimeline(steps: searchSteps),
+            const SizedBox(height: 16),
+          ],
+          if (error != null)
+            Text(error!, style: const TextStyle(color: Color(0xFFD14343)))
+          else ...[
+            if (message.content.isNotEmpty) ...[
+              const Padding(
+                padding: EdgeInsets.only(bottom: 8),
+                child: Icon(LucideIcons.sparkles, size: 17),
+              ),
+              if (isLoading)
+                Text(
+                  message.content,
+                  style: const TextStyle(fontSize: 15, height: 1.6),
+                )
+              else
+                MarkdownBody(
+                  data: _normalizeAiMarkdown(message.content),
+                  onTapLink: (_, href, _) {
+                    if (href != null) onOpenLink(href);
+                  },
+                  styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
+                      .copyWith(
+                        p: const TextStyle(fontSize: 15, height: 1.6),
+                        a: const TextStyle(
+                          color: Color(0xFF2563EB),
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                ),
+            ],
+            if (!isLoading && message.content.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    message.connectivity ==
+                            AiAnswerConnectivity.notWebSearched.name
+                        ? LucideIcons.clock3
+                        : LucideIcons.globe2,
+                    size: 13,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 5),
                   Flexible(
                     child: Text(
                       status,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 11,
                         color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ),
-                ],
-                const Spacer(),
-                if (onCopy != null)
-                  IconButton(
-                    tooltip: '复制回答',
-                    onPressed: onCopy,
-                    padding: const EdgeInsets.all(6),
-                    constraints: const BoxConstraints.tightFor(
-                      width: 32,
-                      height: 32,
+                  if (onCopy != null) ...[
+                    const SizedBox(width: 4),
+                    IconButton(
+                      tooltip: '复制回答',
+                      onPressed: onCopy,
+                      padding: const EdgeInsets.all(5),
+                      constraints: const BoxConstraints.tightFor(
+                        width: 30,
+                        height: 30,
+                      ),
+                      icon: const Icon(LucideIcons.copy, size: 15),
                     ),
-                    icon: const Icon(LucideIcons.copy, size: 17),
-                  ),
-              ],
-            ),
-            const Divider(height: 20),
-            if (searchSteps.isNotEmpty) ...[
-              SearchAgentProgressTimeline(steps: searchSteps),
-              const SizedBox(height: 16),
+                  ],
+                ],
+              ),
             ],
-            if (error != null)
-              Text(error!, style: const TextStyle(color: Color(0xFFD14343)))
-            else ...[
-              if (message.content.isNotEmpty)
-                if (isLoading)
-                  Text(
-                    message.content,
-                    style: const TextStyle(fontSize: 15, height: 1.6),
-                  )
-                else
-                  MarkdownBody(
-                    data: message.content,
-                    onTapLink: (_, href, _) {
-                      if (href != null) onOpenLink(href);
-                    },
-                    styleSheet: MarkdownStyleSheet.fromTheme(Theme.of(context))
-                        .copyWith(
-                          p: const TextStyle(fontSize: 15, height: 1.6),
-                          a: const TextStyle(
-                            color: Color(0xFF2563EB),
-                            decoration: TextDecoration.underline,
-                          ),
-                        ),
-                  ),
-              if (citations.isNotEmpty) ...[
-                const SizedBox(height: 20),
-                const Divider(height: 1),
-                const SizedBox(height: 16),
-                SearchAgentSourcesSection(
-                  citations: citations,
-                  strength: evidenceStrength,
-                  title: '参考来源',
-                  onCitationTap: (citation) => onOpenLink(citation.url),
-                ),
-              ],
+            if (citations.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              const Divider(height: 1),
+              const SizedBox(height: 16),
+              SearchAgentSourcesSection(
+                citations: citations,
+                strength: evidenceStrength,
+                title: '参考来源',
+                onCitationTap: (citation) => onOpenLink(citation.url),
+              ),
             ],
           ],
-        ),
+        ],
       ),
     );
   }
