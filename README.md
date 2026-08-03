@@ -34,16 +34,16 @@
 ## 界面预览
 
 <p align="center">
-  <img src="docs/screenshots/home.png" width="30%" alt="KeyGo 首页" />
-  <img src="docs/screenshots/ai-chat.png" width="30%" alt="KeyGo AI 对话" />
-  <img src="docs/screenshots/settings-v203.png" width="30%" alt="KeyGo 设置" />
+  <img src="docs/screenshots/home-v213.png" width="30%" alt="KeyGo 首页" />
+  <img src="docs/screenshots/ai-settings-v213.png" width="30%" alt="KeyGo AI 设置" />
+  <img src="docs/screenshots/settings-v213.png" width="30%" alt="KeyGo 设置" />
 </p>
 
 ## 下载
 
 前往 [GitHub Releases](https://github.com/ecouus/KeyGo/releases) 下载最新 APK。
 
-当前稳定版本：`v2.0.3`（应用版本 `2.0.3+6097`）
+当前稳定版本：`v2.1.3`（应用版本 `2.1.3+6128`）
 
 当前提供的 APK 为 `arm64-v8a` 架构，适用于绝大多数现代 Android 真机。
 

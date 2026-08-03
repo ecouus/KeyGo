@@ -43,7 +43,7 @@ class AiSettings {
 
   static const defaults = AiSettings(
     enabled: false,
-    apiUrl: 'https://api.openai.com/v1',
+    apiUrl: 'https://api.deepseek.com',
     model: '',
     systemPrompt: _defaultAiPrompt,
     connectivityMode: AiConnectivityMode.webRequired,
@@ -5783,13 +5783,15 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
         _key.text.trim(),
       );
       if (!mounted) return false;
-      await AiSettingsStore.saveAvailableModels(models);
-      if (!mounted) return false;
       _modelFetchNoticeTimer?.cancel();
       setState(() {
         _availableModels = models;
         _modelFetchNotice = '已获取 ${models.length} 个模型';
       });
+      // Update the selector before persistence so a slow local write never
+      // delays the newly fetched model choices from appearing.
+      await AiSettingsStore.saveAvailableModels(models);
+      if (!mounted) return false;
       _modelFetchNoticeTimer = Timer(const Duration(seconds: 3), () {
         if (mounted) setState(() => _modelFetchNotice = null);
       });
@@ -6010,7 +6012,7 @@ class _AiSettingsPageState extends State<AiSettingsPage> {
                       _AiField(
                         controller: _url,
                         label: 'API URL',
-                        hint: 'https://api.openai.com/v1',
+                        hint: 'https://api.deepseek.com',
                         keyboardType: TextInputType.url,
                         enabled: !_testingFirstTokenSpeeds,
                       ),
