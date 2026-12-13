@@ -4,7 +4,7 @@
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.x-02569B?logo=flutter)](https://flutter.dev/)
 [![Platform](https://img.shields.io/badge/platform-Android-3DDC84?logo=android&logoColor=white)](https://www.android.com/)
-[![License](https://img.shields.io/badge/license-MIT-black.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPL--3.0-black.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/ecouus/KeyGo?include_prereleases)](https://github.com/ecouus/KeyGo/releases)
 
 ## 功能
@@ -121,4 +121,4 @@ KeyGo 本身不提供账号系统或中转服务器。启用 AI 搜索后，用�
 
 ## License
 
-本项目基于 [MIT License](LICENSE) 开源。
+本项目基于 [GNU GPL v3.0](LICENSE) 开源。界面使用 [prism_ui](https://github.com/chen08209/prism_ui)（GPL-3.0），随附于 `packages/prism_ui`，其中改编的第三方代码保留原许可证，见 `packages/prism_ui/NOTICE`。
