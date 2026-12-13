@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
@@ -2474,28 +2475,39 @@ class _SearchHomePageState extends State<SearchHomePage>
                 if (_aiMode) _runAiSearch();
               },
               style: AppTextStyle.body.of(context),
-              decoration:
-                  InputDecoration.collapsed(
-                    border: const NoInputBorder(),
-                    hintText: _aiMode ? '向 AI 提问' : '搜索关键词',
-                  ).copyWith(
-                    prefixIcon: _aiMode
-                        ? null
-                        : GlyphIcon(
-                            AppGlyphs.search,
-                            color: colors.onSurfaceVariant,
-                          ),
-                    prefixIconConstraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
-                    ),
-                    contentPadding: EdgeInsetsDirectional.fromSTEB(
-                      _aiMode ? 20 : 0,
-                      12,
-                      0,
-                      12,
-                    ),
-                  ),
+              textAlignVertical: TextAlignVertical.center,
+              decoration: InputDecoration(
+                border: const NoInputBorder(),
+                filled: false,
+                isDense: true,
+                hintText: _aiMode ? '向 AI 提问' : '搜索关键词',
+                prefixIcon: _aiMode
+                    ? null
+                    : GlyphIcon(
+                        AppGlyphs.search,
+                        color: colors.onSurfaceVariant,
+                      ),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 44,
+                  minHeight: 44,
+                ),
+                // As tall as the trailing button and its padding, so a
+                // single line sits level with the icons on both sides.
+                constraints: BoxConstraints(
+                  minHeight:
+                      math.max(
+                        IconButton.minimumSize,
+                        Card.tapTargetOf(context).height,
+                      ) +
+                      8,
+                ),
+                contentPadding: EdgeInsetsDirectional.fromSTEB(
+                  _aiMode ? 20 : 0,
+                  8,
+                  0,
+                  8,
+                ),
+              ),
             ),
           ),
           Padding(padding: const EdgeInsets.all(4), child: trailing),
