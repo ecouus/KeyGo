@@ -26,6 +26,7 @@ import 'services/mcp_client.dart';
 import 'services/search_agent_service.dart';
 import 'services/update_service.dart';
 import 'ui/ui.dart';
+import 'widgets/keygo_wordmark.dart';
 import 'widgets/search_agent_widgets.dart';
 
 void main() => runApp(const SearchLauncherApp());
@@ -2546,6 +2547,7 @@ class _SearchHomePageState extends State<SearchHomePage>
   @override
   Widget build(BuildContext context) => Scaffold(
     title: _aiMode ? 'AI 对话' : 'KeyGo',
+    titleWidget: _aiMode ? null : const KeyGoWordmark(height: 19),
     iconActions: _barActions,
     body: Builder(
       builder: (context) => Stack(

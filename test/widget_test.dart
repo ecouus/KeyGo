@@ -1,6 +1,7 @@
 import 'package:aggregate_search/main.dart';
 import 'package:aggregate_search/services/ai_conversation_store.dart';
 import 'package:aggregate_search/ui/ui.dart';
+import 'package:aggregate_search/widgets/keygo_wordmark.dart';
 import 'package:flutter/widgets.dart' show Scrollable, SizedBox;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -39,7 +40,7 @@ void main() {
     addTearDown(() => disposeTestApp(tester));
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(find.text('KeyGo'), findsOneWidget);
+    expect(find.byType(KeyGoWordmark), findsOneWidget);
     expect(find.text('聚焦搜索，告别无用信息流'), findsOneWidget);
     expect(find.text('搜索关键词'), findsOneWidget);
     expect(find.byTooltip('切换平台配置'), findsOneWidget);

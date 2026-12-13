@@ -8,6 +8,7 @@ import '../ui/ui.dart';
 
 import '../services/update_service.dart';
 import '../services/update_download_controller.dart';
+import '../widgets/keygo_wordmark.dart';
 
 class AboutKeyGoPage extends StatefulWidget {
   const AboutKeyGoPage({super.key, this.updateService});
@@ -172,8 +173,8 @@ class _AboutKeyGoPageState extends State<AboutKeyGoPage> {
             ),
           ),
           const SizedBox(height: 12),
-          Text('KeyGo', style: AppTextStyle.title2.of(context)),
-          const SizedBox(height: 2),
+          KeyGoWordmark(height: 17, color: colors.onSurface),
+          const SizedBox(height: 8),
           Text(
             _currentVersion == null ? '正在读取版本…' : '版本 $_currentVersion',
             style: AppTextStyle.subheadline
