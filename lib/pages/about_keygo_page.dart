@@ -1,9 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel;
-import 'package:lucide_icons_flutter/lucide_icons.dart';
+import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../ui/ui.dart';
 
 import '../services/update_service.dart';
 import '../services/update_download_controller.dart';
@@ -65,35 +66,7 @@ class _AboutKeyGoPageState extends State<AboutKeyGoPage> {
     });
   }
 
-  Future<void> _selectDownloadMode() async {
-    final selected = await showDialog<UpdateDownloadMode>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: const Text('下载线路'),
-        children: UpdateDownloadMode.values
-            .map(
-              (mode) => SimpleDialogOption(
-                onPressed: () => Navigator.pop(context, mode),
-                child: ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(mode.label),
-                  subtitle: Text(switch (mode) {
-                    UpdateDownloadMode.automatic =>
-                      '测速 GitHub、gh-proxy.com 和 ghfast.top',
-                    UpdateDownloadMode.direct => '仅使用 GitHub 官方下载地址',
-                    UpdateDownloadMode.accelerated =>
-                      '在 gh-proxy.com 和 ghfast.top 中测速选择',
-                  }),
-                  trailing: mode == _downloadMode
-                      ? const Icon(LucideIcons.check, size: 20)
-                      : null,
-                ),
-              ),
-            )
-            .toList(),
-      ),
-    );
-    if (selected == null || !mounted) return;
+  Future<void> _setDownloadMode(UpdateDownloadMode selected) async {
     setState(() => _downloadMode = selected);
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
@@ -116,9 +89,7 @@ class _AboutKeyGoPageState extends State<AboutKeyGoPage> {
       final update = await _updateService.checkForUpdate(current);
       if (!mounted) return;
       if (update == null) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('当前已是最新版本')));
+        showToast(context, '当前已是最新版本', level: BannerLevel.success);
         return;
       }
       final startDownload = await _showUpdateDialog(update);
@@ -134,41 +105,39 @@ class _AboutKeyGoPageState extends State<AboutKeyGoPage> {
     }
   }
 
-  Future<bool?> _showUpdateDialog(AppUpdateInfo update) => showDialog<bool>(
-    context: context,
-    builder: (context) => AlertDialog(
-      title: Text('发现新版本 ${update.tagName}'),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('${update.assetName} · ${_formatBytes(update.assetSize)}'),
-            if (update.releaseNotes.isNotEmpty) ...[
-              const SizedBox(height: 14),
-              Text(update.releaseNotes),
+  Future<bool?> _showUpdateDialog(AppUpdateInfo update) =>
+      showFloatingDialog<bool>(
+        context: context,
+        child: Builder(
+          builder: (context) => AlertDialog(
+            title: '发现新版本 ${update.tagName}',
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const Text('稍后'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const Text('下载并安装'),
+              ),
             ],
-          ],
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('${update.assetName} · ${_formatBytes(update.assetSize)}'),
+                if (update.releaseNotes.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(update.releaseNotes),
+                ],
+              ],
+            ),
+          ),
         ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, false),
-          child: const Text('稍后'),
-        ),
-        FilledButton.icon(
-          onPressed: () => Navigator.pop(context, true),
-          icon: const Icon(LucideIcons.download, size: 18),
-          label: const Text('下载并安装'),
-        ),
-      ],
-    ),
-  );
+      );
 
   void _showMessage(String message) {
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
+    showToast(context, message, level: BannerLevel.error);
   }
 
   Future<void> _openProject() async {
@@ -179,135 +148,137 @@ class _AboutKeyGoPageState extends State<AboutKeyGoPage> {
     } catch (_) {}
   }
 
+  Widget _buildHeader(BuildContext context) {
+    final colors = context.colorScheme;
+    final dark = colors.brightness == Brightness.dark;
+    return Padding(
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: Column(
+        children: [
+          Container(
+            width: 76,
+            height: 76,
+            clipBehavior: Clip.antiAlias,
+            decoration: ShapeDecoration(
+              color: const Color(0xFFFFFFFF),
+              shape: AppShape.xxl,
+              shadows: dockShadows(colors),
+            ),
+            child: Image.asset(
+              dark
+                  ? 'assets/keygo-launcher-icon-dark.png'
+                  : 'assets/keygo-launcher-icon-light.png',
+              fit: BoxFit.cover,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text('KeyGo', style: AppTextStyle.title2.of(context)),
+          const SizedBox(height: 2),
+          Text(
+            _currentVersion == null ? '正在读取版本…' : '版本 $_currentVersion',
+            style: AppTextStyle.subheadline
+                .of(context)
+                .copyWith(color: colors.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDownload(BuildContext context) {
+    final colors = context.colorScheme;
+    final caption = AppTextStyle.footnote
+        .of(context)
+        .copyWith(color: colors.onSurfaceVariant);
+    return Padding(
+      padding: const EdgeInsets.only(top: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 8,
+        children: [
+          if (_downloadController.status case final status?)
+            Text(status, textAlign: TextAlign.center, style: caption),
+          LinearProgressIndicator(value: _downloadController.progress),
+          if (_downloadController.progress case final progress?)
+            Text(
+              '${(progress * 100).clamp(0, 100).toStringAsFixed(0)}%',
+              textAlign: TextAlign.center,
+              style: caption.toTabular,
+            ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('关于 KeyGo')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-        children: [
-          Center(
-            child: Column(
-              children: [
-                Container(
-                  width: 76,
-                  height: 76,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: colors.outlineVariant),
-                    boxShadow: [
-                      BoxShadow(
-                        color: colors.shadow.withValues(alpha: 0.08),
-                        blurRadius: 10,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  clipBehavior: Clip.antiAlias,
-                  child: Image.asset(
-                    Theme.of(context).brightness == Brightness.dark
-                        ? 'assets/keygo-launcher-icon-dark.png'
-                        : 'assets/keygo-launcher-icon-light.png',
-                    fit: BoxFit.cover,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                const Text(
-                  'KeyGo',
-                  style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  _currentVersion == null ? '正在读取版本…' : '版本 $_currentVersion',
-                  style: TextStyle(color: colors.onSurfaceVariant),
-                ),
-              ],
-            ),
+    final busy = _checking || _downloadController.downloading;
+    final sections = [
+      _buildHeader(context),
+      generateSection(
+        title: '更新',
+        footer: switch (_downloadMode) {
+          UpdateDownloadMode.automatic =>
+            '自动选择：测速 GitHub、gh-proxy.com 和 ghfast.top，选最快的线路。',
+          UpdateDownloadMode.direct => '直连：仅使用 GitHub 官方下载地址。',
+          UpdateDownloadMode.accelerated =>
+            '加速：在 gh-proxy.com 和 ghfast.top 中测速选择。',
+        },
+        items: [
+          ListItem.toggle(
+            leading: const GlyphIcon(AppGlyphs.autoCheckUpdate),
+            title: const Text('启动时自动检查更新'),
+            subtitle: const Text('仅检查 GitHub Releases，不会自动安装'),
+            value: _autoCheck,
+            onChanged: _setAutoCheck,
           ),
-          const SizedBox(height: 28),
-          Card(
-            margin: EdgeInsets.zero,
-            color: colors.surface,
-            surfaceTintColor: Colors.transparent,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-              side: BorderSide(color: colors.outlineVariant),
-            ),
-            child: Column(
-              children: [
-                SwitchListTile(
-                  secondary: const Icon(LucideIcons.refreshCw, size: 21),
-                  title: const Text(
-                    '启动时自动检查更新',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: const Text('仅检查 GitHub Releases，不会自动安装'),
-                  value: _autoCheck,
-                  onChanged: _setAutoCheck,
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(LucideIcons.gitBranch, size: 21),
-                  title: const Text(
-                    'GitHub 项目主页',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  trailing: const Icon(LucideIcons.externalLink, size: 18),
-                  onTap: _openProject,
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: const Icon(LucideIcons.network, size: 21),
-                  title: const Text(
-                    '下载线路',
-                    style: TextStyle(fontWeight: FontWeight.w700),
-                  ),
-                  subtitle: Text(_downloadMode.label),
-                  trailing: const Icon(LucideIcons.chevronRight, size: 18),
-                  onTap: _selectDownloadMode,
-                ),
-              ],
-            ),
+          ListItem<UpdateDownloadMode>.options(
+            leading: const GlyphIcon(AppGlyphs.speed),
+            title: const Text('下载线路'),
+            options: UpdateDownloadMode.values,
+            value: _downloadMode,
+            textBuilder: (mode) => mode.label,
+            onChanged: _setDownloadMode,
           ),
-          const SizedBox(height: 16),
-          SizedBox(
-            height: 48,
-            child: FilledButton.icon(
-              onPressed: _checking || _downloadController.downloading
-                  ? null
-                  : _checkForUpdate,
-              icon: _checking
-                  ? const SizedBox.square(
-                      dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(LucideIcons.refreshCw, size: 18),
-              label: Text(_checking ? '正在检查' : '检查更新'),
-            ),
+          ListItem(
+            leading: const GlyphIcon(AppGlyphs.refresh),
+            title: Text(_checking ? '正在检查' : '检查更新'),
+            trailing: _checking ? const ActivityIndicator(size: 20) : null,
+            onTap: busy ? null : _checkForUpdate,
           ),
-          if (_downloadController.downloading) ...[
-            if (_downloadController.status case final status?) ...[
-              const SizedBox(height: 14),
-              Text(
-                status,
-                textAlign: TextAlign.center,
-                style: TextStyle(color: colors.onSurfaceVariant),
-              ),
-            ],
-            const SizedBox(height: 12),
-            LinearProgressIndicator(value: _downloadController.progress),
-            if (_downloadController.progress case final progress?) ...[
-              const SizedBox(height: 6),
-              Text(
-                '${(progress * 100).clamp(0, 100).toStringAsFixed(0)}%',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.labelSmall,
-              ),
-            ],
-          ],
         ],
+      ),
+      if (_downloadController.downloading) _buildDownload(context),
+      generateSection(
+        title: '项目',
+        footer: 'KeyGo 以 GPL-3.0 许可开源。',
+        last: true,
+        items: [
+          ListItem(
+            leading: const GlyphIcon(AppGlyphs.code),
+            title: const Text('GitHub 项目主页'),
+            subtitle: const Text('github.com/ecouus/KeyGo'),
+            trailing: GlyphIcon(
+              AppGlyphs.openExternal,
+              size: 18,
+              color: context.colorScheme.onSurfaceVariant,
+            ),
+            onTap: _openProject,
+          ),
+        ],
+      ),
+    ];
+    return Scaffold(
+      title: '关于 KeyGo',
+      body: Builder(
+        builder: (context) => PrismListView(
+          itemCount: sections.length,
+          itemBuilder: (_, index) => sections[index],
+          padding: context.listInsets.page().copyWith(
+            top: context.contentTopPadding,
+            bottom: 20 + context.bottomInset,
+          ),
+        ),
       ),
     );
   }

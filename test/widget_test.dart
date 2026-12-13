@@ -1,11 +1,14 @@
 import 'package:aggregate_search/main.dart';
 import 'package:aggregate_search/services/ai_conversation_store.dart';
-import 'package:flutter/material.dart';
+import 'package:aggregate_search/ui/ui.dart';
+import 'package:flutter/widgets.dart' show Scrollable, SizedBox;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import 'helpers/test_app.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -14,8 +17,11 @@ void main() {
 
   Future<void> disposeTestApp(WidgetTester tester) async {
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(seconds: 1));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+    await tester.pump(const Duration(seconds: 11));
   }
 
   test('问候和简单算术不触发联网搜索', () {
@@ -26,33 +32,44 @@ void main() {
   });
 
   testWidgets('首页展示搜索输入框', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    FlutterSecureStorage.setMockInitialValues({});
+    usePhoneSize(tester);
     await tester.pumpWidget(const SearchLauncherApp());
     addTearDown(() => disposeTestApp(tester));
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('KeyGo'), findsOneWidget);
     expect(find.text('聚焦搜索，告别无用信息流'), findsOneWidget);
-    expect(find.text('全部'), findsOneWidget);
+    expect(find.text('搜索关键词'), findsOneWidget);
+    expect(find.byTooltip('切换平台配置'), findsOneWidget);
+    expect(find.byTooltip('设置'), findsOneWidget);
   });
 
   testWidgets('任务编辑和删除弹窗取消时不会触发生命周期异常', (tester) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
-    await tester.pumpWidget(const MaterialApp(home: AiTaskCenterPage()));
+    usePhoneSize(tester);
+    await tester.pumpWidget(testApp(const AiTaskCenterPage()));
+    await tester.pump();
 
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(find.text('还没有任务，创建一个常用的 AI 询问吧。'), findsNothing);
+    expect(find.byType(ActivityIndicator), findsOneWidget);
+    expect(find.text('还没有任务'), findsNothing);
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('编辑任务').first);
     await tester.pumpAndSettle();
+    expect(find.text('编辑任务'), findsWidgets);
     await tester.tap(find.byType(TextField).first);
-    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('关闭').last);
     await tester.pumpAndSettle();
     expect(find.text('任务中心'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
-    await tester.tap(find.byTooltip('删除任务').first);
+    await tester.longPress(find.text('每日 AI 简报'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除任务'));
     await tester.pumpAndSettle();
     expect(find.text('确定要删除“每日 AI 简报”吗？删除后无法撤销。'), findsOneWidget);
     await tester.tap(find.text('取消'));
@@ -235,10 +252,9 @@ void main() {
       channel,
       (call) async => call.method == 'isPackageInstalled',
     );
+    usePhoneSize(tester);
     await tester.pumpWidget(
-      const MaterialApp(
-        home: PlatformTemplateLibraryPage(existingActionIds: {}),
-      ),
+      testApp(const PlatformTemplateLibraryPage(existingActionIds: {})),
     );
     await tester.pumpAndSettle();
 
@@ -259,13 +275,11 @@ void main() {
       channel,
       (_) async => true,
     );
+    usePhoneSize(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
-      const MaterialApp(
-        home: MediaQuery(
-          data: MediaQueryData(textScaler: TextScaler.linear(1.3)),
-          child: PlatformTemplateLibraryPage(existingActionIds: {}),
-        ),
-      ),
+      testApp(const PlatformTemplateLibraryPage(existingActionIds: {})),
     );
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
@@ -275,7 +289,7 @@ void main() {
     );
   });
 
-  testWidgets('平台三点菜单文字完整且不再包含诊断', (tester) async {
+  testWidgets('平台长按菜单文字完整且不再包含诊断', (tester) async {
     const profile = SearchProfile(
       id: 'menu-test',
       name: '默认配置',
@@ -289,19 +303,20 @@ void main() {
         ),
       ],
     );
+    usePhoneSize(tester);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await tester.pumpWidget(
-      const MaterialApp(
-        home: MediaQuery(
-          data: MediaQueryData(textScaler: TextScaler.linear(1.3)),
-          child: SearchConfigurationPage(
-            profiles: [profile],
-            activeProfileId: 'menu-test',
-          ),
+      testApp(
+        const SearchConfigurationPage(
+          profiles: [profile],
+          activeProfileId: 'menu-test',
         ),
       ),
     );
+    await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('更多操作'));
+    await tester.longPress(find.text('测试平台'));
     await tester.pumpAndSettle();
 
     expect(find.text('编辑平台'), findsOneWidget);
@@ -314,30 +329,17 @@ void main() {
   testWidgets('AI 配置保留模型获取并移除底部操作栏', (tester) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
-    await tester.pumpWidget(const MaterialApp(home: AiSettingsPage()));
+    usePhoneSize(tester);
+    await tester.pumpWidget(testApp(const AiSettingsPage()));
     await tester.pumpAndSettle();
 
     expect(find.text('测试连接'), findsOneWidget);
     expect(find.text('获取可用模型'), findsOneWidget);
-    expect(
-      find.ancestor(
-        of: find.text('测试连接'),
-        matching: find.byType(OutlinedButton),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.ancestor(
-        of: find.text('获取可用模型'),
-        matching: find.byType(OutlinedButton),
-      ),
-      findsOneWidget,
-    );
     expect(find.text('保存配置'), findsNothing);
     expect(find.text('删除 Key'), findsNothing);
     expect(find.byType(Switch), findsOneWidget);
 
-    await tester.drag(find.byType(ListView), const Offset(0, -500));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -500));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
@@ -345,7 +347,8 @@ void main() {
   testWidgets('AI 配置在编辑后自动保存', (tester) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({});
-    await tester.pumpWidget(const MaterialApp(home: AiSettingsPage()));
+    usePhoneSize(tester);
+    await tester.pumpWidget(testApp(const AiSettingsPage()));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).at(2), 'gpt-auto-save');
@@ -358,7 +361,8 @@ void main() {
   testWidgets('清空 API Key 会从安全存储中删除', (tester) async {
     SharedPreferences.setMockInitialValues({});
     FlutterSecureStorage.setMockInitialValues({'ai_api_key': 'old-key'});
-    await tester.pumpWidget(const MaterialApp(home: AiSettingsPage()));
+    usePhoneSize(tester);
+    await tester.pumpWidget(testApp(const AiSettingsPage()));
     await tester.pumpAndSettle();
 
     await tester.enterText(find.byType(TextField).at(1), '');
@@ -375,9 +379,10 @@ void main() {
       (call) async => call.method == 'getAppVersion' ? '0.0.23' : null,
     );
     const profile = SearchProfile(id: 'default', name: '全部', platforms: []);
+    usePhoneSize(tester);
     await tester.pumpWidget(
-      MaterialApp(
-        home: SettingsPage(
+      testApp(
+        SettingsPage(
           profiles: const [profile],
           activeProfileId: 'default',
           themeMode: ThemeMode.system,
@@ -392,12 +397,8 @@ void main() {
     expect(find.text('平台配置'), findsOneWidget);
     expect(find.text('导出并分享备份'), findsNothing);
     expect(find.text('从文件导入备份'), findsNothing);
-    await tester.tap(find.text('备份'));
-    await tester.pumpAndSettle();
     expect(find.text('导出备份'), findsOneWidget);
     expect(find.text('导入备份'), findsOneWidget);
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('版本 0.0.23'),
       500,
@@ -440,6 +441,7 @@ void main() {
       },
     );
 
+    usePhoneSize(tester);
     await tester.pumpWidget(
       SearchLauncherApp(initialAiConversations: [conversation]),
     );
@@ -451,7 +453,7 @@ void main() {
     expect(find.text('AI 对话'), findsOneWidget);
     await tester.tap(find.text('AI 对话'));
     await tester.pumpAndSettle();
-    expect(find.text('AI 历史对话'), findsOneWidget);
+    expect(find.text('最近对话'), findsOneWidget);
     expect(find.text('我的历史问题'), findsOneWidget);
 
     await tester.tap(find.text('我的历史问题'));
@@ -473,7 +475,7 @@ void main() {
 
     await tester.tap(find.byTooltip('删除这个对话'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除'));
+    await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
     expect(find.text('还没有 AI 历史对话'), findsOneWidget);
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
@@ -495,23 +497,24 @@ void main() {
       },
     );
 
+    usePhoneSize(tester);
     await tester.pumpWidget(const SearchLauncherApp());
     addTearDown(() => disposeTestApp(tester));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('历史记录'));
     await tester.pumpAndSettle();
-    final sheetElement = tester.element(find.byType(BottomSheet));
+    final sheetElement = tester.element(find.text('历史记录'));
+    expect(find.text('隐私模式'), findsOneWidget);
 
     await tester.tap(find.text('AI 对话'));
-    await tester.pump(const Duration(milliseconds: 220));
-    expect(find.text('AI 历史对话'), findsOneWidget);
-    expect(find.byType(BottomSheet), findsOneWidget);
-    expect(tester.element(find.byType(BottomSheet)), same(sheetElement));
+    await tester.pumpAndSettle();
+    expect(find.text('还没有 AI 历史对话'), findsOneWidget);
+    expect(tester.element(find.text('历史记录')), same(sheetElement));
 
     await tester.tap(find.text('搜索记录').first);
-    await tester.pump(const Duration(milliseconds: 220));
-    expect(find.byType(BottomSheet), findsOneWidget);
-    expect(tester.element(find.byType(BottomSheet)), same(sheetElement));
+    await tester.pumpAndSettle();
+    expect(find.text('隐私模式'), findsOneWidget);
+    expect(tester.element(find.text('历史记录')), same(sheetElement));
     expect(tester.takeException(), isNull);
 
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(

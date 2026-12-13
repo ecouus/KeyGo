@@ -1,4 +1,6 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
+
+import '../ui/ui.dart';
 
 /// A single, user-visible step in an agentic web-search run.
 class SearchAgentStep {
@@ -50,7 +52,7 @@ class SearchAgentProgressTimeline extends StatelessWidget {
   Widget build(BuildContext context) {
     if (steps.isEmpty) return const SizedBox.shrink();
 
-    final colors = Theme.of(context).colorScheme;
+    final colors = context.colorScheme;
     SearchAgentStep? current;
     for (final step in steps) {
       if (step.state == SearchAgentStepState.failed) {
@@ -79,11 +81,8 @@ class SearchAgentProgressTimeline extends StatelessWidget {
     };
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: colors.outlineVariant.withValues(alpha: 0.65),
-        ),
+        color: colors.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(14),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -95,17 +94,29 @@ class SearchAgentProgressTimeline extends StatelessWidget {
               SizedBox(
                 width: 18,
                 height: 18,
-                child: current.state == SearchAgentStepState.active
-                    ? CircularProgressIndicator(strokeWidth: 2.2, color: color)
-                    : Icon(
-                        current.state == SearchAgentStepState.failed
-                            ? Icons.close
-                            : current.state == SearchAgentStepState.completed
-                            ? Icons.check_circle
-                            : Icons.circle_outlined,
-                        size: 18,
-                        color: color,
-                      ),
+                child: switch (current.state) {
+                  SearchAgentStepState.active => ActivityIndicator(
+                    size: 18,
+                    color: color,
+                  ),
+                  SearchAgentStepState.failed => GlyphIcon(
+                    AppGlyphs.close,
+                    size: 18,
+                    color: color,
+                  ),
+                  SearchAgentStepState.completed => GlyphIcon(
+                    AppGlyphs.checkCircle,
+                    size: 18,
+                    fill: 1,
+                    color: color,
+                  ),
+                  SearchAgentStepState.pending => DecoratedBox(
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      border: Border.all(color: color, width: 1.5),
+                    ),
+                  ),
+                },
               ),
               const SizedBox(width: 9),
               Expanded(
@@ -128,7 +139,7 @@ class SearchAgentProgressTimeline extends StatelessWidget {
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.bodyMedium,
+                  style: AppTextStyle.subheadline.of(context),
                 ),
               ),
             ],
@@ -146,27 +157,27 @@ class EvidenceStrengthBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final colors = context.colorScheme;
     final (label, color, icon) = switch (strength) {
       EvidenceStrength.sufficient => (
         '多来源覆盖',
         const Color(0xFF15803D),
-        Icons.verified,
+        AppGlyphs.verified,
       ),
       EvidenceStrength.partial => (
         '部分来源覆盖',
         const Color(0xFFB45309),
-        Icons.info_outline,
+        AppGlyphs.info,
       ),
       EvidenceStrength.conflicting => (
         '来源有分歧',
         const Color(0xFFC2410C),
-        Icons.compare_arrows,
+        AppGlyphs.swap,
       ),
       EvidenceStrength.unavailable => (
         '未返回来源',
         colors.onSurfaceVariant,
-        Icons.help_outline,
+        AppGlyphs.warning,
       ),
     };
     return Semantics(
@@ -180,14 +191,13 @@ class EvidenceStrengthBadge extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(icon, size: 14, color: color),
+            GlyphIcon(icon, size: 14, color: color),
             const SizedBox(width: 4),
             Text(
               label,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                color: color,
-                fontWeight: FontWeight.w700,
-              ),
+              style: AppTextStyle.caption1
+                  .of(context)
+                  .copyWith(color: color, fontWeight: FontWeight.w600),
             ),
           ],
         ),
@@ -211,101 +221,88 @@ class SearchAgentCitationCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final colors = context.colorScheme;
     final caption = _citationCaption(citation);
-    return Material(
-      color: colors.surface,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Ink(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: colors.outlineVariant.withValues(alpha: 0.8),
+    final footnote = AppTextStyle.footnote
+        .of(context)
+        .copyWith(color: colors.onSurfaceVariant);
+    return Card(
+      onPressed: onTap,
+      inert: onTap == null,
+      padding: const EdgeInsets.all(12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 32,
+            height: 32,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: colors.surfaceContainerHighest,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: GlyphIcon(
+              AppGlyphs.language,
+              size: 18,
+              color: colors.onSurfaceVariant,
             ),
           ),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 32,
-                height: 32,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: const Color(0xFF2563EB).withValues(alpha: 0.1),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: const Icon(
-                  Icons.language,
-                  size: 17,
-                  color: Color(0xFF2563EB),
-                ),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+          const SizedBox(width: 11),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            citation.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          ),
-                        ),
-                        if (citation.isPreferredSource) ...[
-                          const SizedBox(width: 6),
-                          const _PreferredSourceMark(),
-                        ],
-                      ],
+                    Expanded(
+                      child: Text(
+                        citation.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyle.subheadline
+                            .of(context)
+                            .copyWith(fontWeight: FontWeight.w600),
+                      ),
                     ),
-                    if (caption != null) ...[
-                      const SizedBox(height: 3),
-                      Text(
-                        caption,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                    if (citation.excerpt case final excerpt?) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        excerpt,
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          height: 1.35,
-                        ),
-                      ),
+                    if (citation.isPreferredSource) ...[
+                      const SizedBox(width: 6),
+                      const _PreferredSourceMark(),
                     ],
                   ],
                 ),
-              ),
-              if (trailing != null) ...[
-                const SizedBox(width: 6),
-                trailing!,
-              ] else if (onTap != null) ...[
-                const SizedBox(width: 6),
-                Icon(
-                  Icons.open_in_new,
-                  size: 17,
-                  color: colors.onSurfaceVariant,
-                ),
+                if (caption != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    caption,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: footnote,
+                  ),
+                ],
+                if (citation.excerpt case final excerpt?) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    excerpt,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: footnote.copyWith(height: 1.35),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
-        ),
+          if (trailing != null) ...[
+            const SizedBox(width: 6),
+            trailing!,
+          ] else if (onTap != null) ...[
+            const SizedBox(width: 6),
+            GlyphIcon(
+              AppGlyphs.openExternal,
+              size: 17,
+              color: colors.onSurfaceVariant,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -334,10 +331,11 @@ class _PreferredSourceMark extends StatelessWidget {
   Widget build(BuildContext context) {
     return Tooltip(
       message: '用户优先信息源',
-      child: Icon(
-        Icons.star_rounded,
+      child: GlyphIcon(
+        AppGlyphs.star,
         size: 15,
-        color: Theme.of(context).colorScheme.primary,
+        fill: 1,
+        color: context.colorScheme.primary,
       ),
     );
   }
@@ -367,12 +365,7 @@ class SearchAgentSourcesSection extends StatelessWidget {
         Row(
           children: [
             Expanded(
-              child: Text(
-                title,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-              ),
+              child: Text(title, style: AppTextStyle.headline.of(context)),
             ),
             EvidenceStrengthBadge(strength: strength),
           ],
