@@ -2551,8 +2551,10 @@ class _SearchHomePageState extends State<SearchHomePage>
       builder: (context) => Stack(
         children: [
           Positioned.fill(
+            // FadeBox centers a child that is free to shrink: each page
+            // fills the body so a list starts under the bar.
             child: FadeBox(
-              child: KeyedSubtree(
+              child: SizedBox.expand(
                 key: ValueKey((_aiMode, _keyword.isEmpty)),
                 child: _buildContent(),
               ),
@@ -3284,7 +3286,7 @@ class _SearchConfigurationPageState extends State<SearchConfigurationPage> {
 extension on PlatformDisplayMode {
   String get label => switch (this) {
     PlatformDisplayMode.compact => '紧凑网格',
-    PlatformDisplayMode.list => '动作列表（默认）',
+    PlatformDisplayMode.list => '动作列表',
   };
 }
 
@@ -3727,6 +3729,8 @@ class _PlatformGrid extends StatelessWidget {
       children: [
         ListHeader(title: '搜索“$keyword”'),
         GridView.count(
+          // Not the window's insets: the page padding already holds them.
+          padding: EdgeInsets.zero,
           shrinkWrap: true,
           physics: const NeverScrollableScrollPhysics(),
           crossAxisCount: 4,
@@ -3912,41 +3916,32 @@ class _AppIconState extends State<_AppIcon> {
   );
 
   @override
-  Widget build(BuildContext context) => Container(
-    width: widget.size,
-    height: widget.size,
-    clipBehavior: Clip.antiAlias,
-    decoration: BoxDecoration(
-      color: const Color(0xFFFFFFFF),
-      shape: BoxShape.circle,
-      border: Border.all(color: const Color(0x0F000000)),
-    ),
-    child: _bytes == null
-        ? DecoratedBox(
-            decoration: BoxDecoration(
-              color: widget.platform.color,
-              shape: BoxShape.circle,
-            ),
-            child: _fallbackIcon(),
-          )
-        : Padding(
-            padding: EdgeInsets.all(widget.size * .10),
-            child: Image.memory(
-              _bytes!,
+  Widget build(BuildContext context) {
+    final fallback = DecoratedBox(
+      decoration: BoxDecoration(
+        color: widget.platform.color,
+        shape: BoxShape.circle,
+      ),
+      child: _fallbackIcon(),
+    );
+    final bytes = _bytes;
+    return SizedBox.square(
+      dimension: widget.size,
+      // The app's own icon already carries its shape; only the stand-in
+      // for an app that is not installed draws a badge.
+      child: bytes == null
+          ? fallback
+          : Image.memory(
+              bytes,
               fit: BoxFit.contain,
-              cacheWidth: 96,
+              cacheWidth: (widget.size * MediaQuery.devicePixelRatioOf(context))
+                  .round(),
               gaplessPlayback: true,
-              filterQuality: FilterQuality.low,
-              errorBuilder: (_, _, _) => DecoratedBox(
-                decoration: BoxDecoration(
-                  color: widget.platform.color,
-                  shape: BoxShape.circle,
-                ),
-                child: _fallbackIcon(),
-              ),
+              filterQuality: FilterQuality.medium,
+              errorBuilder: (_, _, _) => fallback,
             ),
-          ),
-  );
+    );
+  }
 }
 
 class _IconLoadQueue {
