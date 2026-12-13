@@ -397,8 +397,13 @@ void main() {
     expect(find.text('平台配置'), findsOneWidget);
     expect(find.text('导出并分享备份'), findsNothing);
     expect(find.text('从文件导入备份'), findsNothing);
+    expect(find.text('导出备份'), findsNothing);
+    await tester.tap(find.text('备份与恢复'));
+    await tester.pumpAndSettle();
     expect(find.text('导出备份'), findsOneWidget);
     expect(find.text('导入备份'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('版本 0.0.23'),
       500,

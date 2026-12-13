@@ -797,9 +797,9 @@ class _SearchLauncherAppState extends State<SearchLauncherApp> {
 
   static ThemeData _theme(Brightness brightness) => ThemeData(
     colorScheme: ColorScheme.fromSeed(
-      seedColor: const Color(0xFF000000),
+      seedColor: const Color(0xFF007AFF),
       brightness: brightness,
-      style: ColorStyle.monochrome,
+      style: ColorStyle.vivid,
     ),
   );
 
@@ -2864,6 +2864,40 @@ class _SettingsPageState extends State<SettingsPage> {
     }
   }
 
+  void _openBackup() => BaseNavigator.push(
+    context,
+    Scaffold(
+      title: '备份与恢复',
+      body: Builder(
+        builder: (context) => PrismListView(
+          itemCount: 1,
+          itemBuilder: (_, _) => generateSection(
+            footer: '备份包含平台配置、搜索记录和 AI 设置，可选包含 AI 对话，不包含 API Key。',
+            last: true,
+            items: [
+              ListItem(
+                leading: const GlyphIcon(AppGlyphs.export),
+                title: const Text('导出备份'),
+                trailing: const DisclosureIndicator(),
+                onTap: _exportBackup,
+              ),
+              ListItem(
+                leading: const GlyphIcon(AppGlyphs.importFile),
+                title: const Text('导入备份'),
+                trailing: const DisclosureIndicator(),
+                onTap: _importBackup,
+              ),
+            ],
+          ),
+          padding: context.listInsets.page(
+            top: context.sectionsTopPadding,
+            bottom: 20 + context.bottomInset,
+          ),
+        ),
+      ),
+    ),
+  );
+
   Future<void> _openExternal(String uri) async {
     try {
       final opened = await _channel.invokeMethod<bool>('openUri', {'uri': uri});
@@ -2895,12 +2929,25 @@ class _SettingsPageState extends State<SettingsPage> {
       title: '设置',
       body: Builder(
         builder: (context) {
-          final activeProfile = _profiles
-              .where((item) => item.id == _activeProfileId)
-              .firstOrNull;
           final sections = [
             generateSection(
-              title: '外观',
+              items: [
+                ListItem(
+                  leading: const GlyphIcon(AppGlyphs.puzzle),
+                  title: const Text('平台配置'),
+                  trailing: const DisclosureIndicator(),
+                  onTap: _openSearchConfig,
+                ),
+                ListItem(
+                  leading: const GlyphIcon(AppGlyphs.sparkle),
+                  title: const Text('AI 搜索'),
+                  trailing: const DisclosureIndicator(),
+                  onTap: _openAiSettings,
+                ),
+              ],
+            ),
+            generateSection(
+              title: '设置',
               items: [
                 ListItem<ThemeMode>.options(
                   leading: const GlyphIcon(AppGlyphs.palette),
@@ -2918,11 +2965,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   },
                   onChanged: _setTheme,
                 ),
-              ],
-            ),
-            generateSection(
-              title: '搜索',
-              items: [
                 ListItem<PlatformDisplayMode>.options(
                   leading: const GlyphIcon(AppGlyphs.appsList),
                   title: const Text('平台展示方式'),
@@ -2932,40 +2974,10 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: _setDisplayMode,
                 ),
                 ListItem(
-                  leading: const GlyphIcon(AppGlyphs.puzzle),
-                  title: const Text('平台配置'),
-                  subtitle: Text(
-                    '${_profiles.length} 套 · ${activeProfile?.name ?? ''}',
-                  ),
+                  leading: const GlyphIcon(AppGlyphs.cloudSync),
+                  title: const Text('备份与恢复'),
                   trailing: const DisclosureIndicator(),
-                  onTap: _openSearchConfig,
-                ),
-                ListItem(
-                  leading: const GlyphIcon(AppGlyphs.sparkle),
-                  title: const Text('AI 搜索'),
-                  subtitle: const Text('配置 API、模型与信息源'),
-                  trailing: const DisclosureIndicator(),
-                  onTap: _openAiSettings,
-                ),
-              ],
-            ),
-            generateSection(
-              title: '数据',
-              footer: '备份包含平台配置、搜索记录和 AI 设置，不包含 API Key。',
-              items: [
-                ListItem(
-                  leading: const GlyphIcon(AppGlyphs.export),
-                  title: const Text('导出备份'),
-                  subtitle: const Text('分享 JSON 文件'),
-                  trailing: const DisclosureIndicator(),
-                  onTap: _exportBackup,
-                ),
-                ListItem(
-                  leading: const GlyphIcon(AppGlyphs.importFile),
-                  title: const Text('导入备份'),
-                  subtitle: const Text('恢复或合并 JSON 文件'),
-                  trailing: const DisclosureIndicator(),
-                  onTap: _importBackup,
+                  onTap: _openBackup,
                 ),
               ],
             ),
@@ -2979,15 +2991,13 @@ class _SettingsPageState extends State<SettingsPage> {
               items: [
                 ListItem(
                   leading: const GlyphIcon(AppGlyphs.info),
-                  title: const Text('关于 KeyGo'),
-                  subtitle: const Text('版本信息与检查更新'),
+                  title: const Text('关于'),
                   trailing: const DisclosureIndicator(),
                   onTap: _openAbout,
                 ),
                 ListItem(
                   leading: const GlyphIcon(AppGlyphs.send),
                   title: const Text('联系作者'),
-                  subtitle: const Text('9929091@gmail.com'),
                   trailing: const DisclosureIndicator(),
                   onTap: () => _openExternal(
                     'mailto:9929091@gmail.com?subject=KeyGo%20Feedback',
@@ -3342,109 +3352,111 @@ class _PlatformTemplateLibraryPageState
           onPressed: _loading ? null : _loadInstallationStatus,
         ),
       ],
-      body: PrismListView(
-        padding: context.listInsets.page().copyWith(
-          top: context.sectionsTopPadding,
-          bottom: 20 + context.bottomInset,
-        ),
-        itemCount: 3,
-        itemBuilder: (context, index) => switch (index) {
-          0 => SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              spacing: 8,
-              children: [
-                Chip(
-                  label: '全部',
-                  selected: _category == null,
-                  onPressed: () => setState(() => _category = null),
-                ),
-                for (final category in PlatformTemplateCategory.values)
+      body: Builder(
+        builder: (context) => PrismListView(
+          padding: context.listInsets.page().copyWith(
+            top: context.contentTopPadding,
+            bottom: 20 + context.bottomInset,
+          ),
+          itemCount: 3,
+          itemBuilder: (context, index) => switch (index) {
+            0 => SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                spacing: 8,
+                children: [
                   Chip(
-                    label: category.label,
-                    selected: _category == category,
-                    onPressed: () => setState(() => _category = category),
+                    label: '全部',
+                    selected: _category == null,
+                    onPressed: () => setState(() => _category = null),
                   ),
+                  for (final category in PlatformTemplateCategory.values)
+                    Chip(
+                      label: category.label,
+                      selected: _category == category,
+                      onPressed: () => setState(() => _category = category),
+                    ),
+                ],
+              ),
+            ),
+            1 => generateSection(
+              items: [
+                ListItem.toggle(
+                  leading: const GlyphIcon(AppGlyphs.filter),
+                  title: const Text('只看已安装 App 的模板'),
+                  subtitle: Text(
+                    _loading ? '正在读取安装状态…' : '共 ${templates.length} 个可用动作',
+                  ),
+                  value: _installedOnly,
+                  onChanged: _loading
+                      ? null
+                      : (value) => setState(() => _installedOnly = value),
+                ),
               ],
             ),
-          ),
-          1 => generateSection(
-            items: [
-              ListItem.toggle(
-                leading: const GlyphIcon(AppGlyphs.filter),
-                title: const Text('只看已安装 App 的模板'),
-                subtitle: Text(
-                  _loading ? '正在读取安装状态…' : '共 ${templates.length} 个可用动作',
-                ),
-                value: _installedOnly,
-                onChanged: _loading
-                    ? null
-                    : (value) => setState(() => _installedOnly = value),
-              ),
-            ],
-          ),
-          _ =>
-            templates.isEmpty
-                ? const Padding(
-                    padding: EdgeInsets.only(top: 48),
-                    child: NullStatus(
-                      label: '没有匹配的平台动作',
-                      illustration: KeyGoIllustration.templates,
+            _ =>
+              templates.isEmpty
+                  ? const Padding(
+                      padding: EdgeInsets.only(top: 48),
+                      child: NullStatus(
+                        label: '没有匹配的平台动作',
+                        illustration: KeyGoIllustration.templates,
+                      ),
+                    )
+                  : generateSection(
+                      title: '模板',
+                      last: true,
+                      items: [
+                        for (final template in templates)
+                          Builder(
+                            builder: (context) {
+                              final installed =
+                                  _installed[template.packageName] == true;
+                              final added = widget.existingActionIds.contains(
+                                template.id,
+                              );
+                              return ListItem(
+                                leading: Container(
+                                  width: 36,
+                                  height: 36,
+                                  alignment: Alignment.center,
+                                  decoration: BoxDecoration(
+                                    color: Color(template.colorValue),
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Text(
+                                    template.shortName,
+                                    style: AppTextStyle.subheadline
+                                        .of(context)
+                                        .copyWith(
+                                          color: const Color(0xFFFFFFFF),
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                  ),
+                                ),
+                                title: Text(template.displayName),
+                                subtitle: Text(
+                                  '${template.category.label} · '
+                                  '${installed ? '已安装' : '未安装'}'
+                                  '${template.description.isEmpty ? '' : '\n${template.description}'}',
+                                  style: TextStyle(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                                trailing: TonalButton(
+                                  size: TonalButtonSize.compact,
+                                  label: added ? '已添加' : '添加',
+                                  onPressed: added
+                                      ? null
+                                      : () => Navigator.pop(context, template),
+                                ),
+                              );
+                            },
+                          ),
+                      ],
                     ),
-                  )
-                : generateSection(
-                    title: '模板',
-                    last: true,
-                    items: [
-                      for (final template in templates)
-                        Builder(
-                          builder: (context) {
-                            final installed =
-                                _installed[template.packageName] == true;
-                            final added = widget.existingActionIds.contains(
-                              template.id,
-                            );
-                            return ListItem(
-                              leading: Container(
-                                width: 36,
-                                height: 36,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: Color(template.colorValue),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: Text(
-                                  template.shortName,
-                                  style: AppTextStyle.subheadline
-                                      .of(context)
-                                      .copyWith(
-                                        color: const Color(0xFFFFFFFF),
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                ),
-                              ),
-                              title: Text(template.displayName),
-                              subtitle: Text(
-                                '${template.category.label} · '
-                                '${installed ? '已安装' : '未安装'}'
-                                '${template.description.isEmpty ? '' : '\n${template.description}'}',
-                                style: TextStyle(
-                                  color: colors.onSurfaceVariant,
-                                ),
-                              ),
-                              trailing: TonalButton(
-                                size: TonalButtonSize.compact,
-                                label: added ? '已添加' : '添加',
-                                onPressed: added
-                                    ? null
-                                    : () => Navigator.pop(context, template),
-                              ),
-                            );
-                          },
-                        ),
-                    ],
-                  ),
-        },
+          },
+        ),
       ),
     );
   }
