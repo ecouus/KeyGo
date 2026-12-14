@@ -3,7 +3,9 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 /// The KEYGO wordmark: wide geometric capitals in thin even strokes, set
-/// about a cap height apart, with the E drawn as three bars and no stem.
+/// about a cap height apart. The K's stem breaks where its arm runs into it
+/// and its leg stands free, the E is three bars with no stem, and the G
+/// closes on a short upright instead of a bar.
 ///
 /// Drawn on a grid where a capital is 30 units tall; [height] scales it.
 class KeyGoWordmark extends StatelessWidget {
@@ -19,8 +21,8 @@ class KeyGoWordmark extends StatelessWidget {
   final double? strokeWidth;
 
   static const _capHeight = 30.0;
-  static const _tracking = 33.0;
-  static const _glyphWidths = [26.0, 24.0, 32.0, 30.0, 30.0];
+  static const _tracking = 32.0;
+  static const _glyphWidths = [25.0, 25.0, 28.0, 30.0, 30.0];
 
   /// The word's width in grid units.
   static double get gridWidth =>
@@ -32,7 +34,7 @@ class KeyGoWordmark extends StatelessWidget {
     final style = DefaultTextStyle.of(context).style;
     final height = this.height ?? (style.fontSize ?? 17) * 0.72;
     final scale = height / _capHeight;
-    final stroke = strokeWidth ?? 2.4;
+    final stroke = strokeWidth ?? 3.0;
     // Room for the strokes' half width beyond the grid.
     final pad = stroke / 2 * scale;
     return Semantics(
@@ -69,27 +71,28 @@ class _WordmarkPainter extends CustomPainter {
       }
     }
 
-    // K: the arm meets the stem below its middle; the leg springs off it.
-    line(const [Offset(0, 0), Offset(0, 30)]);
-    line(const [Offset(26, 0), Offset(0, 18)]);
-    line(const [Offset(9, 18 - 9 * 18 / 26), Offset(26, 30)]);
+    // K: the stem stops short of the arm, which runs on into the stem's
+    // foot; the leg starts clear of the arm.
+    line(const [Offset(0, 0), Offset(0, 18.5)]);
+    line(const [Offset(24.5, 0), Offset(0, 23), Offset(0, 30)]);
+    line(const [Offset(12, 16.5), Offset(25, 30)]);
     x += KeyGoWordmark._glyphWidths[0] + KeyGoWordmark._tracking;
-    // E: three bars, no stem.
-    line(const [Offset(0, 0), Offset(24, 0)]);
-    line(const [Offset(0, 15), Offset(24, 15)]);
-    line(const [Offset(0, 30), Offset(24, 30)]);
+    // E: three bars, no stem, the middle one shorter.
+    line(const [Offset(0, 0), Offset(25, 0)]);
+    line(const [Offset(0, 15), Offset(20, 15)]);
+    line(const [Offset(0, 30), Offset(25, 30)]);
     x += KeyGoWordmark._glyphWidths[1] + KeyGoWordmark._tracking;
     // Y.
-    line(const [Offset(0, 0), Offset(16, 15), Offset(32, 0)]);
-    line(const [Offset(16, 15), Offset(16, 30)]);
+    line(const [Offset(0, 0), Offset(14, 16), Offset(28, 0)]);
+    line(const [Offset(14, 16), Offset(14, 30)]);
     x += KeyGoWordmark._glyphWidths[2] + KeyGoWordmark._tracking;
-    // G: the bowl, open at the top right, turning into its bar.
+    // G: the bowl, open at the top right, ends in a short upright.
     path.addArc(
       Rect.fromCircle(center: Offset(x + 15, 15), radius: 15),
-      _rad(-38),
-      _rad(-322),
+      _rad(-45),
+      _rad(-285),
     );
-    path.lineTo(x + 16, 15);
+    path.lineTo(x + 15 + 15 * math.cos(_rad(30)), 15);
     x += KeyGoWordmark._glyphWidths[3] + KeyGoWordmark._tracking;
     // O.
     path.addOval(Rect.fromCircle(center: Offset(x + 15, 15), radius: 15));
