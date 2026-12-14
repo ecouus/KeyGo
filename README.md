@@ -43,7 +43,7 @@
 
 前往 [GitHub Releases](https://github.com/ecouus/KeyGo/releases) 下载最新 APK。
 
-当前稳定版本：`v2.1.3`（应用版本 `2.1.3+6128`）
+当前稳定版本：`v2.1.4`（应用版本 `2.1.4+6129`）
 
 当前提供的 APK 为 `arm64-v8a` 架构，适用于绝大多数现代 Android 真机。
 
