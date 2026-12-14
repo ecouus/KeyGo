@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/widgets.dart';
 
 /// The KEYGO wordmark: wide geometric capitals in thin even strokes, set
-/// about a cap height apart. The K's stem breaks where its arm runs into it
+/// about two thirds of a cap height apart. The K's stem breaks where its arm runs into it
 /// and its leg stands free, the E is three bars with no stem, and the G
 /// closes on a short upright instead of a bar.
 ///
@@ -21,7 +21,7 @@ class KeyGoWordmark extends StatelessWidget {
   final double? strokeWidth;
 
   static const _capHeight = 30.0;
-  static const _tracking = 32.0;
+  static const _tracking = 20.0;
   static const _glyphWidths = [25.0, 25.0, 28.0, 30.0, 30.0];
 
   /// The word's width in grid units.
