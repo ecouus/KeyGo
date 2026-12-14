@@ -2547,7 +2547,7 @@ class _SearchHomePageState extends State<SearchHomePage>
   @override
   Widget build(BuildContext context) => Scaffold(
     title: _aiMode ? 'AI 对话' : 'KeyGo',
-    titleWidget: _aiMode ? null : const KeyGoWordmark(height: 11.5),
+    titleWidget: _aiMode ? null : const KeyGoWordmark(height: 13.8),
     iconActions: _barActions,
     body: Builder(
       builder: (context) => Stack(
